@@ -16,6 +16,7 @@ function uid(p){var r=(window.crypto&&crypto.randomUUID)?crypto.randomUUID().rep
 function $(id){return document.getElementById(id);}
 function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function when(iso){var d=new Date(iso);return isNaN(d)?'':d.toLocaleString('es-CO',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});}
+var FIN=['ENTREGADO','RECOGIDO','CANCELADO'];
 function cls(e){return String(e||'').replace(/\s+/g,'_');}
 var tt=null;function toast(m){var t=document.querySelector('.toast');if(!t){t=document.createElement('div');t.className='toast';document.body.appendChild(t);}t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(function(){t.hidden=true;},3800);}
 function ses(){return get(LS.ses,null);}
@@ -121,7 +122,7 @@ function card(s){
 }
 function vList(){
   fab.hidden=false;
-  var l=services(),open=l.filter(function(s){return ['ENTREGADO','RECOGIDO'].indexOf(s.estado)<0;}),done=l.filter(function(s){return ['ENTREGADO','RECOGIDO'].indexOf(s.estado)>=0;});
+  var l=services(),open=l.filter(function(s){return FIN.indexOf(s.estado)<0;}),done=l.filter(function(s){return FIN.indexOf(s.estado)>=0;});
   var h='<h2>Mis servicios</h2>';
   h+=open.length?open.map(card).join(''):'<div class="empty">No tienes servicios abiertos.<br>Toca <b>+</b> para registrar una entrega o recogida.</div>';
   if(done.length)h+='<h2 style="margin-top:22px">Terminados (últimos 2 días)</h2>'+done.map(card).join('');
@@ -140,8 +141,18 @@ function vNuevo(){
     '<button class="btn pri" id="b">Guardar</button><div class="err" id="e"></div></form></div>';
   $('bk').addEventListener('click',function(){state.view='list';render();});
   [].forEach.call(app.querySelectorAll('.seg button'),function(b){b.addEventListener('click',function(){state.tipo=b.getAttribute('data-t');vNuevo();});});
-  if(t==='ENTREGA')$('doc').addEventListener('change',function(){var v=this.value.trim();$('found').innerHTML='';if(v.length<3||!navigator.onLine)return;
-    rpc('despBuscarDocumento',[v]).then(function(r){if(r&&$('doc')&&$('doc').value.trim()===v){$('found').innerHTML='<div class="found">'+esc(r.cliente)+(r.vendedor?'<br><small>Asesor: '+esc(r.vendedor)+'</small>':'')+'</div>';if(!$('cli').value)$('cli').value=r.cliente;}}).catch(function(){});});
+  // Si la factura está en cartera, el cliente se llena solo y queda bloqueado; si no, se deja escribir.
+  var found=false;
+  if(t==='ENTREGA')$('doc').addEventListener('change',function(){var v=this.value.trim();$('found').innerHTML='';
+    if(found){found=false;$('cli').value='';$('dir').value='';}$('cli').readOnly=false;
+    if(v.length<3)return;
+    if(!navigator.onLine){$('found').innerHTML='<div class="hint">Sin señal: escribe el cliente. Al enviar, el sistema lo corrige con la cartera.</div>';return;}
+    $('found').innerHTML='<div class="hint">Buscando la factura…</div>';
+    rpc('despBuscarDocumento',[v]).then(function(r){if(!$('doc')||$('doc').value.trim()!==v)return;
+      if(!r){$('found').innerHTML='<div class="hint">No está en la cartera: escribe el cliente y la dirección.</div>';return;}
+      found=true;$('cli').value=r.cliente;$('cli').readOnly=true;if(!$('dir').value&&r.direccion)$('dir').value=r.direccion;
+      $('found').innerHTML='<div class="found">'+esc(r.cliente)+'<br><small>'+esc([r.identificacion,r.ciudad,r.vendedor?'Asesor: '+r.vendedor:''].filter(String).join(' · '))+'</small></div>';
+    }).catch(function(){$('found').innerHTML='';});});
   $('f').addEventListener('submit',function(ev){ev.preventDefault();var doc=$('doc').value.trim();if(!doc){$('e').textContent='Escribe el número del documento.';return;}
     var s={id:uid('S'),tipo:t,documento:doc,cliente:$('cli').value.trim(),direccion:$('dir').value.trim(),observacion:$('obs').value.trim(),vehiculo:$('veh')?$('veh').value:'',fechaProgramada:today()};
     var local=Object.assign({},s,{estado:'PROGRAMADO',conductor:(ses()||{}).user,creadoEn:new Date().toISOString(),pendiente:true});
@@ -150,10 +161,10 @@ function vNuevo(){
 }
 function vDetalle(){
   var s=services().filter(function(x){return x.id===state.sel;})[0];if(!s){state.view='list';return render();}
-  var fin=['ENTREGADO','RECOGIDO'].indexOf(s.estado)>=0,cierre=s.tipo==='RECOGIDA'?'RECOGIDO':'ENTREGADO';
+  var fin=FIN.indexOf(s.estado)>=0,cierre=s.tipo==='RECOGIDA'?'RECOGIDO':'ENTREGADO';
   var h='<button class="back" id="bk">‹ Mis servicios</button><div class="card"><div class="top" style="display:flex;justify-content:space-between"><span class="kind">'+esc(s.tipo)+'</span><span class="tag t-'+cls(s.estado)+'">'+esc(s.estado)+'</span></div><h2 style="margin-top:6px">'+esc(s.documento)+'</h2><div class="kv">'+
-    '<span>'+(s.tipo==='RECOGIDA'?'Proveedor':'Cliente')+'</span><div>'+esc(s.cliente||'—')+'</div><span>Dirección</span><div>'+esc(s.direccion||'—')+'</div>'+(s.vehiculo?'<span>Vehículo</span><div>'+esc(s.vehiculo)+'</div>':'')+(s.observacion?'<span>Observación</span><div>'+esc(s.observacion)+'</div>':'')+(s.motivoNovedad?'<span>Novedad</span><div>'+esc(s.motivoNovedad)+'</div>':'')+
-    '<span>Registrado</span><div>'+esc(when(s.creadoEn))+'</div></div>'+(s.pendiente?'<p class="pend">Hay cambios pendientes de enviar.</p>':'')+'</div>';
+    '<span>'+(s.tipo==='RECOGIDA'?'Proveedor':'Cliente')+'</span><div>'+esc(s.cliente||'—')+'</div><span>Dirección</span><div>'+esc(s.direccion||'—')+'</div>'+(s.ciudad?'<span>Ciudad</span><div>'+esc(s.ciudad)+'</div>':'')+(s.fechaProgramada?'<span>Fecha</span><div>'+esc(String(s.fechaProgramada).slice(0,10))+'</div>':'')+(s.vehiculo?'<span>Vehículo</span><div>'+esc(s.vehiculo)+'</div>':'')+(s.observacion?'<span>Observación</span><div>'+esc(s.observacion)+'</div>':'')+(s.motivoNovedad?'<span>Novedad</span><div>'+esc(s.motivoNovedad)+'</div>':'')+
+    '<span>Registrado</span><div>'+esc(when(s.creadoEn))+'</div></div>'+(s.pendiente?'<p class="pend">Hay cambios pendientes de enviar.</p>':'')+(s.estado==='CANCELADO'?'<p class="hint">La oficina canceló este servicio.</p>':'')+'</div>';
   if(!fin){
     if(s.estado==='PROGRAMADO')h+='<button class="btn pri" data-go="EN RUTA">Iniciar ruta</button>';
     h+='<button class="btn ok" data-go="'+cierre+'">'+(cierre==='ENTREGADO'?'Marcar entregado':'Marcar recogido')+'</button><button class="btn warn" data-go="NOVEDAD">Reportar novedad</button>';
