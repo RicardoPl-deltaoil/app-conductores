@@ -1,0 +1,8 @@
+{
+  "appId": "co.deltaoil.despachos",
+  "appName": "Despachos Delta Oil",
+  "webDir": "www",
+  "android": {
+    "useLegacyBridge": true
+  }
+}

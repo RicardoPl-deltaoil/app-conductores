@@ -21,6 +21,12 @@ header button{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255
 #net{font-size:12px;padding:6px 14px;text-align:center;background:#fff4d6;color:#7a4b00;display:none}
 #net.show{display:block}
 #net.err{background:#fde7e9;color:#9b0010}
+#gpsBar{display:flex;align-items:center;gap:10px;font-size:13px;padding:8px 14px;background:#e7f0ff;color:#1d3f8f}
+#gpsBar[hidden]{display:none}
+#gpsBar span{flex:1}
+#gpsBar button{border:1px solid #1d3f8f;background:#fff;color:#1d3f8f;border-radius:9px;padding:6px 10px;font:600 13px system-ui,Arial,sans-serif}
+#upd{display:block;font-size:13px;padding:8px 14px;background:#e9f7ee;color:#14532d;text-align:center}
+#upd[hidden]{display:none}
 main{padding:14px;max-width:640px;margin:0 auto;padding-bottom:100px}
 .card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(16,24,40,.08)}
 h2{font-size:18px;margin:4px 0 12px}
@@ -68,9 +74,12 @@ input[readonly]{background:#f2f4f7;color:#344054}
 <body>
 <header><div class="logo">D</div><h1>Despachos<small id="who">Delta Oil</small></h1><button id="btnSync" hidden>Sincronizar</button><button id="btnOut" hidden>Salir</button></header>
 <div id="net"></div>
+<div id="gpsBar" hidden><span>Ruta en curso.</span><button type="button">Terminar jornada</button></div>
+<a id="upd" hidden target="_blank" rel="noopener"></a>
 <main id="app"></main>
 <button class="fab" id="fab" hidden aria-label="Registrar servicio">+</button>
 <script src="config.js"></script>
+<script src="gps.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

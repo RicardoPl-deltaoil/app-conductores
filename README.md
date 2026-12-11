@@ -1,9 +1,19 @@
 # App de conductores · Despachos Delta Oil
 
-App web instalable (PWA) para que los conductores registren entregas y recogidas, cambien su estado y reporten novedades con foto y ubicación. Funciona sin señal: lo registrado se guarda en el celular y se envía cuando vuelve la conexión.
+- **Web (PWA):** https://ricardopl-deltaoil.github.io/app-conductores/ — se abre en el navegador y se puede instalar.
+- **Android (nativa, con recorrido GPS):** descarga el APK más reciente en
+  https://github.com/RicardoPl-deltaoil/app-conductores/releases/latest/download/despachos-delta-oil.apk
+  e instálalo (Android pide permitir "instalar apps desconocidas" la primera vez).
 
-- Se publica con GitHub Pages desde la rama `main`.
-- Habla con la implementación pública del Apps Script "Tablero Cartera Delta Oil Nuevo" (función `doPost`). La URL va en `config.js`.
-- No contiene contraseñas ni datos: el ingreso usa los usuarios de la Plataforma Operativa.
+La app nativa es la misma app web empaquetada con Capacitor, más el rastreo en segundo plano:
+al tocar "Iniciar ruta" registra la ubicación (notificación "Ruta en curso") hasta que no queden
+servicios programados o en ruta, o el conductor toque "Terminar jornada".
 
-Instalar en Android: abrir el enlace en Chrome → menú ⋮ → **Instalar app** (o "Agregar a la pantalla principal").
+## Cómo se compila el APK (gratis)
+GitHub Actions (`.github/workflows/android.yml`) lo compila en cada cambio de la app y lo publica en
+**Releases**. Necesita una sola vez el secreto `ANDROID_KEYSTORE_B64` (llave de firma en base64) en
+Settings > Secrets and variables > Actions. La llave debe ser siempre la misma: si cambia, los celulares
+tienen que desinstalar la app para instalar la nueva.
+
+Para publicar una versión nueva: subir `version` en `package.json`, `VERSION` en `config.js` y `apk` en
+`version.json` (este último avisa a los celulares que hay actualización).

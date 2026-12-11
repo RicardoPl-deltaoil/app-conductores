@@ -78,7 +78,7 @@ function refresh(){
     var loc={};services().forEach(function(s){loc[s.id]=s;});
     var ids={};list.forEach(function(s){ids[s.id]=1;var l=loc[s.id];if(cambia[s.id]&&l){s.estado=l.estado;s.motivoNovedad=l.motivoNovedad;s.pendiente=true;}});
     Object.keys(nuevos).forEach(function(id){if(!ids[id]&&loc[id]){loc[id].pendiente=true;list.unshift(loc[id]);}});
-    saveServices(list);
+    saveServices(list);if(window.GPS)GPS.revisar(list);
     return rpc('despConfigApp',[]).then(function(c){set(LS.cfg,c);}).catch(function(){});
   });
 }
@@ -193,6 +193,7 @@ function cambiar(s,estado,o){
     var op={k:uid('K'),fn:'despCambiarEstado',args:[ev],servicioId:s.id,doc:s.documento};if(o.foto)op.foto=o.foto;
     if(!enqueue(op)){if(o.foto){delete op.foto;if(!enqueue(op))return;toast('Se guardó sin la foto por falta de espacio.');}else return;}
     patchLocal(s.id,{estado:estado,motivoNovedad:estado==='NOVEDAD'?ev.motivo:'',pendiente:true});
+    if(estado==='EN RUTA'&&window.GPS)GPS.iniciar();
     toast(estado==='NOVEDAD'?'Novedad registrada.':'Estado actualizado.');state.view=estado==='EN RUTA'?'detalle':'list';render();sync();
   });
 }
@@ -200,11 +201,15 @@ function cambiar(s,estado,o){
 // ---------- arranque ----------
 fab.addEventListener('click',function(){state.view='nuevo';render();});
 $('btnSync').addEventListener('click',function(){set(LS.err,[]);sync().then(function(){if(!navigator.onLine)toast('Sin señal por ahora.');});});
-$('btnOut').addEventListener('click',function(){var n=outbox().length;if(n&&!confirm('Tienes '+n+' registro(s) sin enviar. Si sales, se enviarán cuando vuelvas a ingresar con este usuario. ¿Salir?'))return;var s=ses();if(s&&s.token)call({a:'logout',token:s.token}).catch(function(){});set(LS.ses,{user:s&&s.user,token:null});state.view='login';render();});
+$('btnOut').addEventListener('click',function(){var n=outbox().length;if(n&&!confirm('Tienes '+n+' registro(s) sin enviar. Si sales, se enviarán cuando vuelvas a ingresar con este usuario. ¿Salir?'))return;if(window.GPS)GPS.terminar();var s=ses();if(s&&s.token)call({a:'logout',token:s.token}).catch(function(){});set(LS.ses,{user:s&&s.user,token:null});state.view='login';render();});
 window.addEventListener('online',function(){showNet();sync();});
 window.addEventListener('offline',showNet);
 document.addEventListener('visibilitychange',function(){if(!document.hidden)sync();});
 setInterval(function(){if(!document.hidden)sync();},120000);
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+var NATIVO=!!(window.GPS&&GPS.nativo);
+if(!NATIVO&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+// App de Android: avisa cuando hay un APK más nuevo publicado.
+function vnum(v){return String(v||'0').split('.').map(function(x){return ('000'+(parseInt(x,10)||0)).slice(-3);}).join('.');}
+if(NATIVO&&CONFIG.UPDATE_URL)fetch(CONFIG.UPDATE_URL+'?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(v){if(v&&v.apk&&vnum(v.apk)>vnum(CONFIG.VERSION)){var a=$('upd');a.href=v.url;a.textContent='Hay una versión nueva de la app ('+v.apk+'). Toca aquí para descargarla e instalarla.';a.hidden=false;}}).catch(function(){});
 state.view=ses()&&ses().token?'list':'login';render();sync();
 })();

@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Despachos Delta Oil</string>
+    <string name="title_activity_main">Despachos Delta Oil</string>
+    <string name="package_name">co.deltaoil.despachos</string>
+    <string name="custom_url_scheme">co.deltaoil.despachos</string>
+    <string name="capacitor_background_geolocation_notification_channel_name">Ruta en curso</string>
+    <string name="capacitor_background_geolocation_notification_color">#c4000f</string>
+</resources>
