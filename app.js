@@ -23,10 +23,13 @@ function ses(){return get(LS.ses,null);}
 // ---------- servidor ----------
 function call(body){
   if(!window.CONFIG||!CONFIG.API_URL)return Promise.reject(new Error('La app aún no está conectada al servidor.'));
-  var ctl=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ctl)ctl.abort();},30000);
-  return fetch(CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:ctl?ctl.signal:undefined,redirect:'follow'})
-    .then(function(r){return r.json();},function(){var e=new Error('Sin conexión');e.net=true;throw e;})
-    .then(function(j){clearTimeout(tm);if(!j||!j.ok){var e=new Error(j&&j.error||'Error del servidor');throw e;}return j.data;},function(e){clearTimeout(tm);if(!e.net&&e.name!=='SyntaxError'&&e.message&&!/fetch|network|abort/i.test(e.message))throw e;var x=new Error('Sin conexión');x.net=true;throw x;});
+  var ctl=window.AbortController?new AbortController():null,timedOut=false,tm=setTimeout(function(){timedOut=true;if(ctl)ctl.abort();},45000);
+  function net(detail){var x=new Error('Sin conexión');x.net=true;x.detail=detail;return x;}
+  return fetch(CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:ctl?ctl.signal:undefined,redirect:'follow',credentials:'omit',cache:'no-store'})
+    .then(function(r){return r.text().then(function(t){
+      var j;try{j=JSON.parse(t);}catch(x){throw net('el servidor respondió algo que no es la app (HTTP '+r.status+', '+String(t).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,80)+')');}
+      return j;});},function(err){throw net(timedOut?'el servidor tardó más de 45 s':'no se pudo abrir la conexión ('+(err&&err.name||'')+': '+(err&&err.message||'')+')');})
+    .then(function(j){clearTimeout(tm);if(!j||!j.ok)throw new Error(j&&j.error||'Error del servidor');return j.data;},function(e){clearTimeout(tm);throw e;});
 }
 function rpc(fn,args){var s=ses();return call({a:'rpc',token:s&&s.token,fn:fn,args:args||[]}).catch(handleAuth);}
 function handleAuth(e){
@@ -99,13 +102,13 @@ function render(){
 }
 function vLogin(){
   var s=ses(),n=outbox().length;
-  app.innerHTML='<div class="card"><h2>Ingresar</h2><form id="f"><label for="u">Usuario</label><input id="u" autocomplete="username" autocapitalize="none" required value="'+esc(s&&s.user||'')+'"><label for="p">Contraseña</label><input id="p" type="password" autocomplete="current-password" required><button class="btn pri" id="b">Ingresar</button><div class="err" id="e"></div></form>'+(n?'<p class="hint">Tienes '+n+' registro(s) guardados en el celular. Se enviarán al ingresar.</p>':'')+'</div><p class="hint" style="text-align:center">Usa el mismo usuario de la Plataforma Operativa.</p>';
+  app.innerHTML='<div class="card"><h2>Ingresar</h2><form id="f"><label for="u">Usuario</label><input id="u" autocomplete="username" autocapitalize="none" required value="'+esc(s&&s.user||'')+'"><label for="p">Contraseña</label><input id="p" type="password" autocomplete="current-password" required><button class="btn pri" id="b">Ingresar</button><div class="err" id="e"></div></form>'+(n?'<p class="hint">Tienes '+n+' registro(s) guardados en el celular. Se enviarán al ingresar.</p>':'')+'</div><p class="hint" style="text-align:center">Usa el mismo usuario de la Plataforma Operativa.<br><small>Versión '+esc(window.CONFIG&&CONFIG.VERSION||'')+'</small></p>';
   $('f').addEventListener('submit',function(ev){ev.preventDefault();var b=$('b');b.disabled=true;$('e').textContent='';
     call({a:'login',usuario:$('u').value.trim(),contrasena:$('p').value}).then(function(r){
       var prev=ses();if(prev&&prev.user&&prev.user!==r.user&&outbox().length){set(LS.out,[]);set(LS.svc,[]);}
       set(LS.ses,{token:r.token,user:r.user,role:r.role});set(LS.err,[]);
       state.view=r.mustChange?'clave':'list';render();if(!r.mustChange)sync();
-    }).catch(function(e){b.disabled=false;$('e').textContent=e.net?'Sin conexión. Para ingresar necesitas señal.':e.message;});});
+    }).catch(function(e){b.disabled=false;$('e').textContent=e.net?(navigator.onLine?'No se pudo conectar con el servidor: '+(e.detail||'sin detalle')+'.':'Sin señal. Para ingresar necesitas conexión.'):e.message;});});
 }
 function vClave(){
   app.innerHTML='<div class="card"><h2>Crea tu contraseña</h2><p class="hint">Es tu primer ingreso o te restablecieron la clave. Elige una nueva (mínimo 8 caracteres, con letras y números).</p><form id="f"><label>Contraseña actual (la temporal)</label><input id="a" type="password" required autocomplete="current-password"><label>Nueva contraseña</label><input id="n" type="password" required autocomplete="new-password"><label>Repite la nueva</label><input id="n2" type="password" required autocomplete="new-password"><button class="btn pri" id="b">Guardar</button><div class="err" id="e"></div></form></div>';
