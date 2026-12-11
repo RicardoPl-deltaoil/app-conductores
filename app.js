@@ -47,7 +47,7 @@ function patchLocal(id,ch){var l=services();l.forEach(function(s){if(s.id===id)O
 function showNet(){
   var n=outbox().length,errs=get(LS.err,[]);
   if(!navigator.onLine){net.className='show';net.textContent='Sin señal. '+(n?n+' registro(s) se enviarán cuando vuelva la conexión.':'Puedes seguir registrando.');}
-  else if(n){net.className='show';net.textContent=state.syncing?'Enviando '+n+' registro(s)…':n+' registro(s) pendientes de enviar.';}
+  else if(n){net.className='show';net.textContent=state.syncing?'Enviando '+n+' registro(s)…':n+' registro(s) pendientes de enviar.'+(state.lastNet?' Último intento: '+state.lastNet:'')+' Toca Sincronizar para reintentar.';}
   else if(errs.length){net.className='show err';net.textContent=errs[errs.length-1];}
   else{net.className='';net.textContent='';}
   $('btnSync').hidden=!ses()||!ses().token;
@@ -68,7 +68,7 @@ function sync(){
       var q=outbox();if(q[0]&&q[0].k===op.k){q.shift();set(LS.out,q);}
       var errs=get(LS.err,[]);errs.push('No se pudo enviar ('+(op.doc||'')+'): '+e.message);set(LS.err,errs.slice(-5));toast('No se pudo enviar: '+e.message);return next();});
   }
-  return next().then(refresh).catch(function(){}).then(function(){state.syncing=false;showNet();if(state.view==='list')render();});
+  return next().then(function(){state.lastNet='';return refresh();}).catch(function(e){if(e&&e.net)state.lastNet=e.detail||'sin conexión';}).then(function(){state.syncing=false;showNet();if(state.view==='list')render();});
 }
 function refresh(){
   return rpc('despMisServicios',[]).then(function(list){
