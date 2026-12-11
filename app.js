@@ -166,8 +166,9 @@ function vDetalle(){
     '<span>'+(s.tipo==='RECOGIDA'?'Proveedor':'Cliente')+'</span><div>'+esc(s.cliente||'—')+'</div><span>Dirección</span><div>'+esc(s.direccion||'—')+'</div>'+(s.ciudad?'<span>Ciudad</span><div>'+esc(s.ciudad)+'</div>':'')+(s.telefono?'<span>Teléfono</span><div><a href="tel:'+esc(String(s.telefono).replace(/[^0-9+]/g,''))+'">'+esc(s.telefono)+'</a></div>':'')+(s.fechaProgramada?'<span>Fecha</span><div>'+esc(String(s.fechaProgramada).slice(0,10))+'</div>':'')+(s.vehiculo?'<span>Vehículo</span><div>'+esc(s.vehiculo)+'</div>':'')+(s.observacion?'<span>Observación</span><div>'+esc(s.observacion)+'</div>':'')+(s.motivoNovedad?'<span>Novedad</span><div>'+esc(s.motivoNovedad)+'</div>':'')+
     '<span>Registrado</span><div>'+esc(when(s.creadoEn))+'</div></div>'+(s.pendiente?'<p class="pend">Hay cambios pendientes de enviar.</p>':'')+(s.estado==='CANCELADO'?'<p class="hint">La oficina canceló este servicio.</p>':'')+'</div>';
   if(!fin){
-    if(s.estado==='PROGRAMADO')h+='<button class="btn pri" data-go="EN RUTA">Iniciar ruta</button>';
-    h+='<button class="btn ok" data-go="'+cierre+'">'+(cierre==='ENTREGADO'?'Marcar entregado':'Marcar recogido')+'</button><button class="btn warn" data-go="NOVEDAD">Reportar novedad</button>';
+    // Primero se inicia la ruta; después se puede entregar o reportar novedad.
+    if(s.estado==='PROGRAMADO')h+='<button class="btn pri" data-go="EN RUTA">Iniciar ruta</button><p class="hint" style="text-align:center">Inicia la ruta para poder marcar '+(cierre==='ENTREGADO'?'entregado':'recogido')+' o reportar una novedad.</p>';
+    else h+='<button class="btn ok" data-go="'+cierre+'">'+(cierre==='ENTREGADO'?'Marcar entregado':'Marcar recogido')+'</button><button class="btn warn" data-go="NOVEDAD">Reportar novedad</button>';
   }
   app.innerHTML=h;
   $('bk').addEventListener('click',function(){state.view='list';render();});
