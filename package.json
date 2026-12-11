@@ -1,6 +1,6 @@
 {
   "name": "app-conductores",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "App de conductores de Despachos Delta Oil (PWA + app Android con Capacitor)",
   "scripts": {
