@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#c4000f">
+<title>Despachos · Delta Oil</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+:root{--r:#c4000f;--r2:#e30613;--y:#ffee00;--ink:#17202a;--muted:#667085;--bg:#f3f5f8;--ok:#1b7a3a;--warn:#b54708}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif}
+header{position:sticky;top:0;z-index:5;background:linear-gradient(135deg,var(--r2),var(--r));color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;align-items:center;gap:10px;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+header .logo{width:34px;height:34px;border-radius:9px;background:var(--y);color:var(--r);font-weight:800;display:grid;place-items:center;font-size:20px}
+header h1{font-size:17px;margin:0;flex:1}
+header h1 small{display:block;font-weight:400;font-size:12px;opacity:.9}
+header button{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:10px;padding:7px 10px;font-size:13px}
+#net{font-size:12px;padding:6px 14px;text-align:center;background:#fff4d6;color:#7a4b00;display:none}
+#net.show{display:block}
+#net.err{background:#fde7e9;color:#9b0010}
+main{padding:14px;max-width:640px;margin:0 auto;padding-bottom:100px}
+.card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(16,24,40,.08)}
+h2{font-size:18px;margin:4px 0 12px}
+label{display:block;font-size:13px;font-weight:600;color:#344054;margin:12px 0 5px}
+input,select,textarea{width:100%;font:inherit;padding:12px;border:1px solid #d0d5dd;border-radius:10px;background:#fff}
+textarea{min-height:76px;resize:vertical}
+input:focus,select:focus,textarea:focus{outline:3px solid #ffe8a3;border-color:var(--r)}
+.btn{display:block;width:100%;border:0;border-radius:12px;padding:15px;font:700 16px system-ui,Arial,sans-serif;margin-top:14px;cursor:pointer}
+.btn.pri{background:var(--r);color:#fff}
+.btn.ok{background:var(--ok);color:#fff}
+.btn.warn{background:#fff;color:var(--r);border:2px solid var(--r)}
+.btn.sec{background:#eef0f3;color:var(--ink)}
+.btn:disabled{opacity:.55}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.seg{display:flex;background:#eef0f3;border-radius:12px;padding:4px;gap:4px}
+.seg button{flex:1;border:0;background:none;padding:11px;border-radius:9px;font:600 15px system-ui,Arial,sans-serif;color:#475467}
+.seg button.on{background:#fff;color:var(--r);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.err{color:#b0000c;font-size:14px;margin-top:10px;min-height:1em}
+.hint{color:var(--muted);font-size:13px;margin-top:6px}
+.svc{display:block;width:100%;text-align:left;border:0;background:#fff;border-radius:14px;padding:13px 14px;margin-bottom:10px;box-shadow:0 1px 3px rgba(16,24,40,.08);font:inherit;color:inherit;border-left:5px solid #98a2b3}
+.svc .top{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.svc b{font-size:16px}
+.svc .sub{color:var(--muted);font-size:13px;margin-top:3px}
+.tag{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.e-PROGRAMADO{border-left-color:#98a2b3}.t-PROGRAMADO{background:#eef0f3;color:#344054}
+.e-EN_RUTA{border-left-color:#1570ef}.t-EN_RUTA{background:#e0edff;color:#1849a9}
+.e-ENTREGADO,.e-RECOGIDO{border-left-color:var(--ok)}.t-ENTREGADO,.t-RECOGIDO{background:#dcfae6;color:#085d3a}
+.e-NOVEDAD{border-left-color:var(--r)}.t-NOVEDAD{background:#fde7e9;color:#9b0010}
+.kind{font-size:11px;font-weight:700;color:var(--r);letter-spacing:.4px}
+.pend{font-size:11px;color:var(--warn);font-weight:700}
+.empty{text-align:center;color:var(--muted);padding:30px 10px}
+.fab{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:6;width:62px;height:62px;border-radius:50%;border:0;background:var(--r);color:#fff;font-size:34px;line-height:1;box-shadow:0 8px 20px rgba(196,0,15,.4)}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;font-size:14px}.kv span{color:var(--muted)}
+.hist{font-size:13px;color:#475467;border-left:2px solid #e4e7ec;padding-left:10px;margin-top:8px}
+.photo{margin-top:10px;display:flex;align-items:center;gap:10px}
+.photo img{width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid #d0d5dd}
+.found{background:#ecfdf3;color:#085d3a;border-radius:10px;padding:9px 11px;font-size:14px;margin-top:8px}
+.back{background:none;border:0;color:var(--r);font:600 15px system-ui,Arial,sans-serif;padding:4px 0;margin-bottom:6px}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#17202a;color:#fff;padding:11px 16px;border-radius:10px;font-size:14px;z-index:20;max-width:90%;text-align:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="logo">D</div><h1>Despachos<small id="who">Delta Oil</small></h1><button id="btnSync" hidden>Sincronizar</button><button id="btnOut" hidden>Salir</button></header>
+<div id="net"></div>
+<main id="app"></main>
+<button class="fab" id="fab" hidden aria-label="Registrar servicio">+</button>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,195 @@
+/* App de conductores · Despachos Delta Oil
+   Funciona sin señal: lo que el conductor registra se guarda en el celular (bandeja de salida)
+   y se envía solo cuando vuelve la conexión. Cada registro lleva un id propio, así que un
+   reintento nunca duplica nada en el servidor. */
+(function(){
+'use strict';
+var LS={ses:'dp_session',cfg:'dp_cfg',svc:'dp_servicios',out:'dp_outbox',err:'dp_errores'};
+var app=document.getElementById('app'),fab=document.getElementById('fab'),net=document.getElementById('net');
+var state={view:'list',sel:null,syncing:false,tipo:'ENTREGA'};
+
+// ---------- utilidades ----------
+function get(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch(e){return d;}}
+function set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){toast('El celular no tiene espacio para guardar esto. Sincroniza antes de seguir.');return false;}}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function uid(p){var r=(window.crypto&&crypto.randomUUID)?crypto.randomUUID().replace(/-/g,''):(Date.now().toString(36)+Math.random().toString(36).slice(2,12));return p+r.slice(0,24);}
+function $(id){return document.getElementById(id);}
+function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function when(iso){var d=new Date(iso);return isNaN(d)?'':d.toLocaleString('es-CO',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});}
+function cls(e){return String(e||'').replace(/\s+/g,'_');}
+var tt=null;function toast(m){var t=document.querySelector('.toast');if(!t){t=document.createElement('div');t.className='toast';document.body.appendChild(t);}t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(function(){t.hidden=true;},3800);}
+function ses(){return get(LS.ses,null);}
+
+// ---------- servidor ----------
+function call(body){
+  if(!window.CONFIG||!CONFIG.API_URL)return Promise.reject(new Error('La app aún no está conectada al servidor.'));
+  var ctl=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ctl)ctl.abort();},30000);
+  return fetch(CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:ctl?ctl.signal:undefined,redirect:'follow'})
+    .then(function(r){return r.json();},function(){var e=new Error('Sin conexión');e.net=true;throw e;})
+    .then(function(j){clearTimeout(tm);if(!j||!j.ok){var e=new Error(j&&j.error||'Error del servidor');throw e;}return j.data;},function(e){clearTimeout(tm);if(!e.net&&e.name!=='SyntaxError'&&e.message&&!/fetch|network|abort/i.test(e.message))throw e;var x=new Error('Sin conexión');x.net=true;throw x;});
+}
+function rpc(fn,args){var s=ses();return call({a:'rpc',token:s&&s.token,fn:fn,args:args||[]}).catch(handleAuth);}
+function handleAuth(e){
+  if(/SESION_EXPIRADA/.test(e.message)){var s=ses();if(s){s.token=null;set(LS.ses,s);}state.view='login';render();toast('Tu sesión venció. Ingresa de nuevo; lo pendiente no se pierde.');}
+  else if(/CAMBIO_CONTRASENA/.test(e.message)){state.view='clave';render();}
+  throw e;
+}
+
+// ---------- bandeja de salida ----------
+function outbox(){return get(LS.out,[]);}
+function enqueue(op){var o=outbox();o.push(op);return set(LS.out,o);}
+function services(){return get(LS.svc,[]);}
+function saveServices(l){set(LS.svc,l);}
+function patchLocal(id,ch){var l=services();l.forEach(function(s){if(s.id===id)Object.keys(ch).forEach(function(k){s[k]=ch[k];});});saveServices(l);}
+function showNet(){
+  var n=outbox().length,errs=get(LS.err,[]);
+  if(!navigator.onLine){net.className='show';net.textContent='Sin señal. '+(n?n+' registro(s) se enviarán cuando vuelva la conexión.':'Puedes seguir registrando.');}
+  else if(n){net.className='show';net.textContent=state.syncing?'Enviando '+n+' registro(s)…':n+' registro(s) pendientes de enviar.';}
+  else if(errs.length){net.className='show err';net.textContent=errs[errs.length-1];}
+  else{net.className='';net.textContent='';}
+  $('btnSync').hidden=!ses()||!ses().token;
+}
+function sync(){
+  var s=ses();if(state.syncing||!s||!s.token)return Promise.resolve();
+  if(!navigator.onLine){showNet();return Promise.resolve();}
+  state.syncing=true;showNet();
+  function next(){
+    var o=outbox();if(!o.length)return Promise.resolve();
+    var op=o[0];
+    var p;
+    if(op.foto&&!op.fotoId){p=rpc('despSubirFoto',[op.servicioId,op.foto]).then(function(r){var q=outbox();if(q[0]&&q[0].k===op.k){q[0].fotoId=r.fotoId;delete q[0].foto;set(LS.out,q);}return next();});return p;}
+    var args=op.args.slice();if(op.fotoId&&args[0])args[0].fotoId=op.fotoId;
+    return rpc(op.fn,args).then(function(){var q=outbox();if(q[0]&&q[0].k===op.k){q.shift();set(LS.out,q);}return next();},function(e){
+      if(e.net||/SESION_EXPIRADA|CAMBIO_CONTRASENA/.test(e.message))throw e;
+      // El servidor rechazó el registro: se saca de la bandeja para no bloquear lo demás.
+      var q=outbox();if(q[0]&&q[0].k===op.k){q.shift();set(LS.out,q);}
+      var errs=get(LS.err,[]);errs.push('No se pudo enviar ('+(op.doc||'')+'): '+e.message);set(LS.err,errs.slice(-5));toast('No se pudo enviar: '+e.message);return next();});
+  }
+  return next().then(refresh).catch(function(){}).then(function(){state.syncing=false;showNet();if(state.view==='list')render();});
+}
+function refresh(){
+  return rpc('despMisServicios',[]).then(function(list){
+    // Lo que sigue en la bandeja de salida manda sobre lo que dice el servidor.
+    var nuevos={},cambia={};outbox().forEach(function(op){if(op.fn==='despRegistrarServicio')nuevos[op.args[0].id]=1;else if(op.servicioId)cambia[op.servicioId]=1;});
+    var loc={};services().forEach(function(s){loc[s.id]=s;});
+    var ids={};list.forEach(function(s){ids[s.id]=1;var l=loc[s.id];if(cambia[s.id]&&l){s.estado=l.estado;s.motivoNovedad=l.motivoNovedad;s.pendiente=true;}});
+    Object.keys(nuevos).forEach(function(id){if(!ids[id]&&loc[id]){loc[id].pendiente=true;list.unshift(loc[id]);}});
+    saveServices(list);
+    return rpc('despConfigApp',[]).then(function(c){set(LS.cfg,c);}).catch(function(){});
+  });
+}
+
+// ---------- ubicación y fotos ----------
+function pos(){return new Promise(function(res){if(!navigator.geolocation)return res({});var done=false;setTimeout(function(){if(!done){done=true;res({});}},8000);navigator.geolocation.getCurrentPosition(function(p){if(!done){done=true;res({lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6)});}},function(){if(!done){done=true;res({});}},{enableHighAccuracy:true,timeout:7500,maximumAge:60000});});}
+function shrink(file){return new Promise(function(res,rej){var img=new Image(),url=URL.createObjectURL(file);img.onload=function(){var m=1280,w=img.width,h=img.height,k=Math.min(1,m/Math.max(w,h));var c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);res(c.toDataURL('image/jpeg',0.7));};img.onerror=function(){rej(new Error('No se pudo leer la foto.'));};img.src=url;});}
+function photoField(){return '<label>Foto (opcional)</label><input type="file" id="foto" accept="image/*" capture="environment"><div class="photo" id="fotoPrev" hidden><img id="fotoImg" alt=""><button type="button" class="back" id="fotoDel">Quitar foto</button></div>';}
+function bindPhoto(holder){
+  $('foto').addEventListener('change',function(){var f=this.files&&this.files[0];if(!f)return;shrink(f).then(function(d){holder.foto=d;$('fotoImg').src=d;$('fotoPrev').hidden=false;}).catch(function(e){toast(e.message);});});
+  $('fotoDel').addEventListener('click',function(){holder.foto=null;$('foto').value='';$('fotoPrev').hidden=true;});
+}
+
+// ---------- pantallas ----------
+function render(){
+  var s=ses();
+  $('btnOut').hidden=!s||!s.token;fab.hidden=true;
+  $('who').textContent=s&&s.user?s.user:'Delta Oil';
+  if(!s||!s.token)state.view=state.view==='clave'?'clave':'login';
+  ({login:vLogin,clave:vClave,list:vList,nuevo:vNuevo,detalle:vDetalle,cambio:vCambio}[state.view]||vList)();
+  showNet();window.scrollTo(0,0);
+}
+function vLogin(){
+  var s=ses(),n=outbox().length;
+  app.innerHTML='<div class="card"><h2>Ingresar</h2><form id="f"><label for="u">Usuario</label><input id="u" autocomplete="username" autocapitalize="none" required value="'+esc(s&&s.user||'')+'"><label for="p">Contraseña</label><input id="p" type="password" autocomplete="current-password" required><button class="btn pri" id="b">Ingresar</button><div class="err" id="e"></div></form>'+(n?'<p class="hint">Tienes '+n+' registro(s) guardados en el celular. Se enviarán al ingresar.</p>':'')+'</div><p class="hint" style="text-align:center">Usa el mismo usuario de la Plataforma Operativa.</p>';
+  $('f').addEventListener('submit',function(ev){ev.preventDefault();var b=$('b');b.disabled=true;$('e').textContent='';
+    call({a:'login',usuario:$('u').value.trim(),contrasena:$('p').value}).then(function(r){
+      var prev=ses();if(prev&&prev.user&&prev.user!==r.user&&outbox().length){set(LS.out,[]);set(LS.svc,[]);}
+      set(LS.ses,{token:r.token,user:r.user,role:r.role});set(LS.err,[]);
+      state.view=r.mustChange?'clave':'list';render();if(!r.mustChange)sync();
+    }).catch(function(e){b.disabled=false;$('e').textContent=e.net?'Sin conexión. Para ingresar necesitas señal.':e.message;});});
+}
+function vClave(){
+  app.innerHTML='<div class="card"><h2>Crea tu contraseña</h2><p class="hint">Es tu primer ingreso o te restablecieron la clave. Elige una nueva (mínimo 8 caracteres, con letras y números).</p><form id="f"><label>Contraseña actual (la temporal)</label><input id="a" type="password" required autocomplete="current-password"><label>Nueva contraseña</label><input id="n" type="password" required autocomplete="new-password"><label>Repite la nueva</label><input id="n2" type="password" required autocomplete="new-password"><button class="btn pri" id="b">Guardar</button><div class="err" id="e"></div></form></div>';
+  $('f').addEventListener('submit',function(ev){ev.preventDefault();if($('n').value!==$('n2').value){$('e').textContent='Las contraseñas no coinciden.';return;}var b=$('b');b.disabled=true;
+    call({a:'cambiarClave',token:ses().token,actual:$('a').value,nueva:$('n').value}).then(function(){toast('Contraseña guardada.');state.view='list';render();sync();}).catch(function(e){b.disabled=false;$('e').textContent=e.message;});});
+}
+function card(s){
+  var tipo=s.tipo==='RECOGIDA'?'RECOGIDA':'ENTREGA';
+  return '<button class="svc e-'+cls(s.estado)+'" data-id="'+esc(s.id)+'"><div class="top"><span class="kind">'+tipo+'</span><span class="tag t-'+cls(s.estado)+'">'+esc(s.estado)+'</span></div><b>'+esc(s.documento)+'</b><div class="sub">'+esc(s.cliente||'Sin cliente')+(s.direccion?' · '+esc(s.direccion):'')+'</div>'+(s.pendiente?'<div class="pend">Pendiente de enviar</div>':'')+'</button>';
+}
+function vList(){
+  fab.hidden=false;
+  var l=services(),open=l.filter(function(s){return ['ENTREGADO','RECOGIDO'].indexOf(s.estado)<0;}),done=l.filter(function(s){return ['ENTREGADO','RECOGIDO'].indexOf(s.estado)>=0;});
+  var h='<h2>Mis servicios</h2>';
+  h+=open.length?open.map(card).join(''):'<div class="empty">No tienes servicios abiertos.<br>Toca <b>+</b> para registrar una entrega o recogida.</div>';
+  if(done.length)h+='<h2 style="margin-top:22px">Terminados (últimos 2 días)</h2>'+done.map(card).join('');
+  app.innerHTML=h;
+  [].forEach.call(app.querySelectorAll('.svc'),function(b){b.addEventListener('click',function(){state.sel=b.getAttribute('data-id');state.view='detalle';render();});});
+}
+function vNuevo(){
+  var cfg=get(LS.cfg,{}),veh=(cfg.vehiculos||[]),t=state.tipo,me=(ses()||{}).user;
+  var vopts='<option value="">Sin vehículo</option>'+veh.map(function(v){return '<option'+(v.conductor===me?' selected':'')+' value="'+esc(v.placa)+'">'+esc(v.placa+(v.tipo?' · '+v.tipo:''))+'</option>';}).join('');
+  app.innerHTML='<button class="back" id="bk">‹ Volver</button><div class="card"><h2>Registrar servicio</h2><div class="seg"><button type="button" data-t="ENTREGA" class="'+(t==='ENTREGA'?'on':'')+'">Entrega</button><button type="button" data-t="RECOGIDA" class="'+(t==='RECOGIDA'?'on':'')+'">Recogida</button></div>'+
+    '<form id="f"><label for="doc">'+(t==='ENTREGA'?'Número de factura o documento':'Número de orden o documento')+'</label><input id="doc" required inputmode="text" autocapitalize="characters" placeholder="'+(t==='ENTREGA'?'Ej. F7-103769':'Ej. OC-1234')+'"><div id="found"></div>'+
+    '<label for="cli">'+(t==='ENTREGA'?'Cliente':'Proveedor o lugar de recogida')+'</label><input id="cli">'+
+    '<label for="dir">Dirección</label><input id="dir">'+
+    (veh.length?'<label for="veh">Vehículo</label><select id="veh">'+vopts+'</select>':'')+
+    '<label for="obs">Observación</label><textarea id="obs" placeholder="Opcional"></textarea>'+
+    '<button class="btn pri" id="b">Guardar</button><div class="err" id="e"></div></form></div>';
+  $('bk').addEventListener('click',function(){state.view='list';render();});
+  [].forEach.call(app.querySelectorAll('.seg button'),function(b){b.addEventListener('click',function(){state.tipo=b.getAttribute('data-t');vNuevo();});});
+  if(t==='ENTREGA')$('doc').addEventListener('change',function(){var v=this.value.trim();$('found').innerHTML='';if(v.length<3||!navigator.onLine)return;
+    rpc('despBuscarDocumento',[v]).then(function(r){if(r&&$('doc')&&$('doc').value.trim()===v){$('found').innerHTML='<div class="found">'+esc(r.cliente)+(r.vendedor?'<br><small>Asesor: '+esc(r.vendedor)+'</small>':'')+'</div>';if(!$('cli').value)$('cli').value=r.cliente;}}).catch(function(){});});
+  $('f').addEventListener('submit',function(ev){ev.preventDefault();var doc=$('doc').value.trim();if(!doc){$('e').textContent='Escribe el número del documento.';return;}
+    var s={id:uid('S'),tipo:t,documento:doc,cliente:$('cli').value.trim(),direccion:$('dir').value.trim(),observacion:$('obs').value.trim(),vehiculo:$('veh')?$('veh').value:'',fechaProgramada:today()};
+    var local=Object.assign({},s,{estado:'PROGRAMADO',conductor:(ses()||{}).user,creadoEn:new Date().toISOString(),pendiente:true});
+    if(!enqueue({k:uid('K'),fn:'despRegistrarServicio',args:[s],local:local,doc:doc}))return;
+    var l=services();l.unshift(local);saveServices(l);toast('Guardado.');state.view='list';render();sync();});
+}
+function vDetalle(){
+  var s=services().filter(function(x){return x.id===state.sel;})[0];if(!s){state.view='list';return render();}
+  var fin=['ENTREGADO','RECOGIDO'].indexOf(s.estado)>=0,cierre=s.tipo==='RECOGIDA'?'RECOGIDO':'ENTREGADO';
+  var h='<button class="back" id="bk">‹ Mis servicios</button><div class="card"><div class="top" style="display:flex;justify-content:space-between"><span class="kind">'+esc(s.tipo)+'</span><span class="tag t-'+cls(s.estado)+'">'+esc(s.estado)+'</span></div><h2 style="margin-top:6px">'+esc(s.documento)+'</h2><div class="kv">'+
+    '<span>'+(s.tipo==='RECOGIDA'?'Proveedor':'Cliente')+'</span><div>'+esc(s.cliente||'—')+'</div><span>Dirección</span><div>'+esc(s.direccion||'—')+'</div>'+(s.vehiculo?'<span>Vehículo</span><div>'+esc(s.vehiculo)+'</div>':'')+(s.observacion?'<span>Observación</span><div>'+esc(s.observacion)+'</div>':'')+(s.motivoNovedad?'<span>Novedad</span><div>'+esc(s.motivoNovedad)+'</div>':'')+
+    '<span>Registrado</span><div>'+esc(when(s.creadoEn))+'</div></div>'+(s.pendiente?'<p class="pend">Hay cambios pendientes de enviar.</p>':'')+'</div>';
+  if(!fin){
+    if(s.estado==='PROGRAMADO')h+='<button class="btn pri" data-go="EN RUTA">Iniciar ruta</button>';
+    h+='<button class="btn ok" data-go="'+cierre+'">'+(cierre==='ENTREGADO'?'Marcar entregado':'Marcar recogido')+'</button><button class="btn warn" data-go="NOVEDAD">Reportar novedad</button>';
+  }
+  app.innerHTML=h;
+  $('bk').addEventListener('click',function(){state.view='list';render();});
+  [].forEach.call(app.querySelectorAll('[data-go]'),function(b){b.addEventListener('click',function(){var e=b.getAttribute('data-go');if(e==='EN RUTA')return cambiar(s,e,{});state.cambio=e;state.view='cambio';render();});});
+}
+function vCambio(){
+  var s=services().filter(function(x){return x.id===state.sel;})[0];if(!s){state.view='list';return render();}
+  var nov=state.cambio==='NOVEDAD',cfg=get(LS.cfg,{}),mot=cfg.motivos||['Cliente ausente','Dirección errada','Rechazo total','Rechazo parcial','Producto dañado','Envase roto','Faltante','Materia prima no conforme','Vehículo varado','Otro'];
+  var hold={foto:null};
+  app.innerHTML='<button class="back" id="bk">‹ Volver</button><div class="card"><h2>'+(nov?'Reportar novedad':(state.cambio==='ENTREGADO'?'Confirmar entrega':'Confirmar recogida'))+'</h2><p class="hint">'+esc(s.documento)+' · '+esc(s.cliente||'')+'</p><form id="f">'+
+    (nov?'<label for="mot">Motivo</label><select id="mot" required><option value="">Elige el motivo</option>'+mot.map(function(m){return '<option>'+esc(m)+'</option>';}).join('')+'</select>':'')+
+    '<label for="det">'+(nov?'¿Qué pasó?':'Nota (opcional)')+'</label><textarea id="det"'+(nov?' required':'')+'></textarea>'+photoField()+
+    '<button class="btn '+(nov?'pri':'ok')+'" id="b">'+(nov?'Enviar novedad':'Confirmar')+'</button><div class="err" id="e"></div></form><p class="hint">Se guarda la ubicación del celular si das permiso.</p></div>';
+  bindPhoto(hold);
+  $('bk').addEventListener('click',function(){state.view='detalle';render();});
+  $('f').addEventListener('submit',function(ev){ev.preventDefault();if(nov&&!$('mot').value){$('e').textContent='Elige el motivo.';return;}
+    $('b').disabled=true;cambiar(s,state.cambio,{motivo:nov?$('mot').value:'',detalle:$('det').value.trim(),foto:hold.foto});});
+}
+function cambiar(s,estado,o){
+  pos().then(function(p){
+    var ev={id:uid('E'),servicioId:s.id,estado:estado,motivo:o.motivo||'',detalle:o.detalle||'',fechaHora:new Date().toISOString(),lat:p.lat,lng:p.lng,sinSenal:!navigator.onLine};
+    var op={k:uid('K'),fn:'despCambiarEstado',args:[ev],servicioId:s.id,doc:s.documento};if(o.foto)op.foto=o.foto;
+    if(!enqueue(op)){if(o.foto){delete op.foto;if(!enqueue(op))return;toast('Se guardó sin la foto por falta de espacio.');}else return;}
+    patchLocal(s.id,{estado:estado,motivoNovedad:estado==='NOVEDAD'?ev.motivo:'',pendiente:true});
+    toast(estado==='NOVEDAD'?'Novedad registrada.':'Estado actualizado.');state.view=estado==='EN RUTA'?'detalle':'list';render();sync();
+  });
+}
+
+// ---------- arranque ----------
+fab.addEventListener('click',function(){state.view='nuevo';render();});
+$('btnSync').addEventListener('click',function(){set(LS.err,[]);sync().then(function(){if(!navigator.onLine)toast('Sin señal por ahora.');});});
+$('btnOut').addEventListener('click',function(){var n=outbox().length;if(n&&!confirm('Tienes '+n+' registro(s) sin enviar. Si sales, se enviarán cuando vuelvas a ingresar con este usuario. ¿Salir?'))return;var s=ses();if(s&&s.token)call({a:'logout',token:s.token}).catch(function(){});set(LS.ses,{user:s&&s.user,token:null});state.view='login';render();});
+window.addEventListener('online',function(){showNet();sync();});
+window.addEventListener('offline',showNet);
+document.addEventListener('visibilitychange',function(){if(!document.hidden)sync();});
+setInterval(function(){if(!document.hidden)sync();},120000);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+state.view=ses()&&ses().token?'list':'login';render();sync();
+})();
