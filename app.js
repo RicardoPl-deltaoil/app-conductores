@@ -79,7 +79,7 @@ function refresh(){
     var ids={};list.forEach(function(s){ids[s.id]=1;var l=loc[s.id];if(cambia[s.id]&&l){s.estado=l.estado;s.motivoNovedad=l.motivoNovedad;s.pendiente=true;}});
     Object.keys(nuevos).forEach(function(id){if(!ids[id]&&loc[id]){loc[id].pendiente=true;list.unshift(loc[id]);}});
     saveServices(list);if(window.GPS)GPS.revisar(list);
-    return rpc('despConfigApp',[]).then(function(c){set(LS.cfg,c);}).catch(function(){});
+    return rpc('despConfigApp',[]).then(function(c){set(LS.cfg,c);if(window.GPS&&c&&c.gps)GPS.politica(c.gps);}).catch(function(){});
   });
 }
 
@@ -124,7 +124,11 @@ function vList(){
   fab.hidden=false;
   var l=services(),open=l.filter(function(s){return FIN.indexOf(s.estado)<0;}),done=l.filter(function(s){return FIN.indexOf(s.estado)>=0;});
   var h='<h2>Mis servicios</h2>';
-  h+=open.length?open.map(card).join(''):'<div class="empty">No tienes servicios abiertos.<br>Toca <b>+</b> para registrar una entrega o recogida.</div>';
+  // Agrupa los servicios abiertos por ruta (las rutas las arma la oficina).
+  var grupos={},orden=[];open.forEach(function(s){var k=s.ruta||'';if(!grupos[k]){grupos[k]=[];orden.push(k);}grupos[k].push(s);});
+  orden.sort(function(a,b){return a===''?1:b===''?-1:a.localeCompare(b);});
+  if(open.length&&(orden.length>1||orden[0]!==''))h+=orden.map(function(k){var g=grupos[k];return '<div class="ruta"><span>'+esc(k||'Sin ruta')+'</span><small>'+g.length+' servicio'+(g.length>1?'s':'')+'</small></div>'+g.map(card).join('');}).join('');
+  else h+=open.length?open.map(card).join(''):'<div class="empty">No tienes servicios abiertos.<br>Toca <b>+</b> para registrar una entrega o recogida.</div>';
   if(done.length)h+='<h2 style="margin-top:22px">Terminados (últimos 2 días)</h2>'+done.map(card).join('');
   app.innerHTML=h;
   [].forEach.call(app.querySelectorAll('.svc'),function(b){b.addEventListener('click',function(){state.sel=b.getAttribute('data-id');state.view='detalle';render();});});
