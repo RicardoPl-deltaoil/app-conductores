@@ -118,7 +118,7 @@ function lote(){
       errs.push('No se pudo enviar ('+(op.doc||'mensaje')+'): '+x.error);toast('No se pudo enviar: '+x.error);});
     var avanzo=quedan.length<q.length;set(LS.out,quedan);set(LS.err,errs.slice(-5));
     if(r&&r.corte)handleAuth(new Error(r.corte));
-    if(r&&r.config){var pl=preopLocal();if(pl&&r.config.preop&&r.config.preop.mia&&r.config.preop.mia.vehiculo===pl.vehiculo)localStorage.removeItem('dp_preop_hoy');set(LS.cfg,r.config);set('dp_cfg_t',Date.now());if(window.GPS&&r.config.gps)GPS.politica(r.config.gps);revisarRutas(r.config.rutas||[]);}
+    if(r&&r.config){var pl=preopLocal();if(pl&&r.config.preop&&r.config.preop.mia&&r.config.preop.mia.vehiculo===pl.vehiculo)localStorage.removeItem('dp_preop_hoy');set(LS.cfg,r.config);set('dp_cfg_t',Date.now());if(window.GPS&&r.config.gps)GPS.politica(r.config.gps);revisarRutas(r.config.rutas||[]);pushInit();}
     if(r&&r.servicios)aplicar(r.servicios);
     if(r&&r.mensajes)mezclarMsgs(r.mensajes);
     if(mas&&avanzo)return lote();
@@ -143,11 +143,30 @@ function refresh(){
 // ---------- avisos en el celular: servicio o ruta nueva, mensaje de despachos ----------
 function notificar(titulo,cuerpo,extra){
   if(!document.hidden||!plug('LocalNotifications')){toast(titulo+(cuerpo?': '+cuerpo:''));return;}
+  if(pushOk())return; // con Firebase activo el aviso ya llegó por push: no repetirlo
   C.nativePromise('LocalNotifications','schedule',{notifications:[{id:Math.floor(Math.random()*2000000000),title:titulo,body:cuerpo||'',channelId:'avisos',extra:extra||{},autoCancel:true}]}).catch(function(){});
 }
 if(plug('LocalNotifications')){
   C.nativePromise('LocalNotifications','createChannel',{id:'avisos',name:'Avisos de despachos',description:'Servicios y rutas nuevas, mensajes de la oficina',importance:4,visibility:1,vibration:true}).catch(function(){});
   try{C.nativeCallback('LocalNotifications','addListener',{eventName:'localNotificationActionPerformed'},function(d){var x=d&&d.notification&&d.notification.extra||{};if(!ses()||!ses().token)return;if(x.v==='mensajes')ir('mensajes');else if(x.r!=null){state.ruta=x.r;ir('ruta');}else ir('rutas');});}catch(e){}
+}
+// ---------- avisos push (Firebase): llegan aunque la app esté cerrada ----------
+function pushOk(){return localStorage.getItem('dp_push_ok')===me()&&!!(get(LS.cfg,{}).push);}
+function abrirAviso(x){x=x||{};if(!ses()||!ses().token)return;if(x.v==='mensajes')ir('mensajes');else if(x.r){state.ruta=x.r;ir('ruta');}else ir('rutas');sync();}
+function pushInit(){
+  if(!plug('PushNotifications')||!ses()||!ses().token||!get(LS.cfg,{}).push||state.pushUser===me())return;
+  if(!state.pushIni){state.pushIni=true;try{
+    C.nativeCallback('PushNotifications','addListener',{eventName:'registration'},function(t){var tok=t&&t.value,u=me();if(!tok||!u)return;localStorage.setItem('dp_push_ok',u);
+      var g=get('dp_push_tok',{});if(g.t===tok&&g.u===u&&Date.now()-(g.f||0)<7*864e5)return;
+      if(enqueue({k:uid('K'),fn:'despRegistrarPush',args:[{token:tok,plataforma:'android',app:CONFIG.VERSION}],doc:'avisos'})){set('dp_push_tok',{t:tok,u:u,f:Date.now()});sync();}});
+    C.nativeCallback('PushNotifications','addListener',{eventName:'registrationError'},function(){localStorage.removeItem('dp_push_ok');});
+    C.nativeCallback('PushNotifications','addListener',{eventName:'pushNotificationReceived'},function(){sync();});
+    C.nativeCallback('PushNotifications','addListener',{eventName:'pushNotificationActionPerformed'},function(a){abrirAviso(a&&a.notification&&a.notification.data);});
+  }catch(e){}
+    C.nativePromise('PushNotifications','createChannel',{id:'avisos',name:'Avisos de despachos',description:'Servicios y rutas nuevas, mensajes de la oficina',importance:4,visibility:1,vibration:true}).catch(function(){});}
+  state.pushUser=me();
+  C.nativePromise('PushNotifications','checkPermissions',{}).then(function(p){return p&&p.receive==='granted'?p:C.nativePromise('PushNotifications','requestPermissions',{});})
+    .then(function(p){if(p&&p.receive==='granted')return C.nativePromise('PushNotifications','register',{});}).catch(function(){state.pushUser=null;});
 }
 // Solo avisa lo que programó la oficina (no lo que registró el mismo conductor). La primera vez solo memoriza.
 function revisarNuevos(list){
@@ -595,5 +614,5 @@ function revisarVersion(){if(!NATIVO||!CONFIG.UPDATE_URL||!navigator.onLine)retu
   }).catch(function(){});}
 revisarVersion();setInterval(revisarVersion,1800000);document.addEventListener('visibilitychange',function(){if(!document.hidden)revisarVersion();});
 aplicarPref();
-state.view=ses()&&ses().token?'list':'login';render();sync();
+state.view=ses()&&ses().token?'list':'login';render();sync();pushInit();
 })();
