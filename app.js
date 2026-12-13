@@ -107,7 +107,7 @@ function lote(){
   for(var i=0;i<o.length&&sel.length<15;i++){var nf=nFotos(o[i]);if(nf&&sel.length&&fotos+nf>3)break;fotos+=nf;sel.push(o[i]);}
   var mas=sel.length<o.length,s=ses();
   var ops=sel.map(function(op){var a=JSON.parse(JSON.stringify(op.args));if(op.fotoId&&a[0])a[0].fotoId=op.fotoId;var x={k:op.k,fn:op.fn,args:a};if(op.foto&&!op.fotoId)x.foto=op.foto;if(op.fotos&&op.fotos.length)x.fotos=op.fotos;return x;});
-  var pideCfg=Date.now()-(get('dp_cfg_t',0)||0)>600000;
+  var pideCfg=Date.now()-(get('dp_cfg_t',0)||0)>600000||sel.some(function(op){return op.fn==='despPreoperacional';});
   return call({a:'lote',token:s&&s.token,ops:ops,refrescar:!mas,config:pideCfg,msg:get(LS.msgU,'')}).catch(handleAuth).then(function(r){
     var res={};(r&&r.resultados||[]).forEach(function(x){res[x.k]=x;});
     var q=outbox(),errs=get(LS.err,[]),quedan=[];
@@ -118,7 +118,7 @@ function lote(){
       errs.push('No se pudo enviar ('+(op.doc||'mensaje')+'): '+x.error);toast('No se pudo enviar: '+x.error);});
     var avanzo=quedan.length<q.length;set(LS.out,quedan);set(LS.err,errs.slice(-5));
     if(r&&r.corte)handleAuth(new Error(r.corte));
-    if(r&&r.config){set(LS.cfg,r.config);set('dp_cfg_t',Date.now());if(window.GPS&&r.config.gps)GPS.politica(r.config.gps);revisarRutas(r.config.rutas||[]);}
+    if(r&&r.config){var pl=preopLocal();if(pl&&r.config.preop&&r.config.preop.mia&&r.config.preop.mia.vehiculo===pl.vehiculo)localStorage.removeItem('dp_preop_hoy');set(LS.cfg,r.config);set('dp_cfg_t',Date.now());if(window.GPS&&r.config.gps)GPS.politica(r.config.gps);revisarRutas(r.config.rutas||[]);}
     if(r&&r.servicios)aplicar(r.servicios);
     if(r&&r.mensajes)mezclarMsgs(r.mensajes);
     if(mas&&avanzo)return lote();
@@ -198,7 +198,7 @@ function bindPhoto(hold){
 }
 
 // ---------- navegación ----------
-var NAV={list:'list',rutas:'rutas',ruta:'rutas',detalle:'rutas',cambio:'rutas',nuevo:'rutas',mapa:'mapa',mensajes:'mensajes',historial:'historial',ajustes:''};
+var NAV={preop:'list',list:'list',rutas:'rutas',ruta:'rutas',detalle:'rutas',cambio:'rutas',nuevo:'rutas',mapa:'mapa',mensajes:'mensajes',historial:'historial',ajustes:''};
 function ir(v){state.view=v;state.q='';state.filtro='todos';render();}
 function render(keep){
   var s=ses(),y=keep?window.scrollY:0;
@@ -208,7 +208,7 @@ function render(keep){
   var dentro=state.view!=='login'&&state.view!=='clave';$('nav').hidden=!dentro;document.body.classList.toggle('sinnav',!dentro);
   var t=NAV[state.view];[].forEach.call(document.querySelectorAll('#nav button'),function(b){b.classList.toggle('on',b.getAttribute('data-v')===t);});
   if(state.view!=='mapa'&&state.mapa){try{state.mapa.remove();}catch(e){}state.mapa=null;}
-  ({login:vLogin,clave:vClave,list:vInicio,rutas:vRutas,ruta:vRuta,historial:vHistorial,nuevo:vNuevo,detalle:vDetalle,cambio:vCambio,mapa:vMapa,mensajes:vMensajes,ajustes:vAjustes}[state.view]||vInicio)();
+  ({login:vLogin,clave:vClave,preop:vPreop,list:vInicio,rutas:vRutas,ruta:vRuta,historial:vHistorial,nuevo:vNuevo,detalle:vDetalle,cambio:vCambio,mapa:vMapa,mensajes:vMensajes,ajustes:vAjustes}[state.view]||vInicio)();
   showNet();window.scrollTo(0,keep?y:0);
 }
 [].forEach.call(document.querySelectorAll('#nav button'),function(b){b.addEventListener('click',function(){var v=b.getAttribute('data-v');state.ruta=null;state.mapaRuta=null;ir(v);});});
@@ -261,7 +261,7 @@ function vInicio(){
   var l=services(),hoy=today(),open=l.filter(function(s){return !fin(s);}),hechosHoy=l.filter(function(s){return fin(s)&&s.estado!=='CANCELADO'&&String(s.actualizadoEn||'').slice(0,10)===hoy;}).length,nov=l.filter(function(s){return s.estado==='NOVEDAD';}).length,rs=rutasActivas(),sig=siguiente(),nm=sinLeer();
   var hr=new Date().getHours(),saludo=hr<12?'Buenos días':hr<19?'Buenas tardes':'Buenas noches';
   var h='<h2>'+saludo+(ses()&&ses().user?', '+esc(ses().user):'')+'</h2>'+buscador('Buscar factura, cliente o dirección');
-  h+='<div id="res"></div><div id="inicio">';
+  h+='<div id="res"></div><div id="inicio">'+preopCard();
   h+='<div class="kpis"><div><b>'+open.length+'</b><span>Por atender</span></div><div><b>'+hechosHoy+'</b><span>Listos hoy</span></div><div><b style="color:'+(nov?'#d92d20':'inherit')+'">'+nov+'</b><span>Novedades</span></div></div>';
   if(sig)h+='<div class="card next"><span class="kind">SIGUIENTE PARADA'+(sig.ruta?' · '+esc(sig.ruta):'')+'</span><h3>'+esc(sig.cliente||sig.documento)+'</h3><div class="hint">'+esc(sig.documento)+(sig.direccion?' · '+esc(sig.direccion):'')+'</div><div class="row"><button class="btn sec" id="sigVer">Ver servicio</button>'+(sig.direccion||geo(sig)?'<a class="btn map" target="_blank" rel="noopener" href="'+esc(mapa(sig))+'">📍 Cómo llegar</a>':'')+'</div></div>';
   h+='<button class="tile" id="tAct"><span class="ti">🚚</span><span><b>Servicios activos</b><small>'+open.length+' servicio'+(open.length===1?'':'s')+' en '+rs.length+' ruta'+(rs.length===1?'':'s')+'</small></span><i>›</i></button>'+
@@ -272,6 +272,7 @@ function vInicio(){
   function pintar(){var q=state.q.trim();$('inicio').hidden=!!q;if(!q){$('res').innerHTML='';return;}var r=services().filter(coincide);$('res').innerHTML=r.length?r.map(function(s){return card(s);}).join(''):'<div class="empty">No hay servicios que coincidan.</div>';bindCards('list');}
   bindBusca(pintar);pintar();
   if(sig)$('sigVer').addEventListener('click',function(){state.sel=sig.id;state.desde='list';state.view='detalle';render();});
+  if($('tPre'))$('tPre').addEventListener('click',function(){ir('preop');});
   $('tAct').addEventListener('click',function(){ir('rutas');});
   $('tMap').addEventListener('click',function(){state.mapaRuta=null;ir('mapa');});
   $('tMsg').addEventListener('click',function(){ir('mensajes');});
@@ -411,7 +412,7 @@ function modal(html){var m=$('modal');if(!m){m=document.createElement('div');m.i
 function cerrarModal(){var m=$('modal');if(m){m.hidden=true;m.innerHTML='';}}
 function vNuevo(){
   var cfg=get(LS.cfg,{}),veh=(cfg.vehiculos||[]),t=state.tipo,yo=(ses()||{}).user,rs=rutasActivas().filter(function(r){return r.id;}),rsel=state.rutaNuevo||'';
-  var vopts='<option value="">Sin vehículo</option>'+veh.map(function(v){return '<option'+(v.conductor===yo?' selected':'')+' value="'+esc(v.placa)+'">'+esc(v.placa+(v.tipo?' · '+v.tipo:''))+'</option>';}).join('');
+  var vopts='<option value="">Sin vehículo</option>'+veh.map(function(v){return '<option'+(v.conductor===yo?' selected':'')+' value="'+esc(v.placa)+'">'+esc(v.placa+(v.tipo?' · '+v.tipo:'')+(vehiculoOk(v.placa)?'':' (sin preoperacional)'))+'</option>';}).join('');
   var ropts='<option value="">Sin ruta (servicio suelto de hoy)</option>'+rs.map(function(r){return '<option value="'+esc(r.id)+'"'+(r.id===rsel?' selected':'')+'>'+esc(r.nombre+(r.fecha?' · '+r.fecha:''))+'</option>';}).join('');
   app.innerHTML='<button class="back" id="bk">‹ Volver</button><div class="card"><h2>Registrar servicio</h2><div class="seg"><button type="button" data-t="ENTREGA" class="'+(t==='ENTREGA'?'on':'')+'">Entrega</button><button type="button" data-t="RECOGIDA" class="'+(t==='RECOGIDA'?'on':'')+'">Recogida</button></div>'+
     '<form id="f">'+(rs.length?'<label for="ruta">Ruta</label><select id="ruta">'+ropts+'</select>':'')+
@@ -447,6 +448,7 @@ function vNuevo(){
   if(t==='ENTREGA'){$('doc').addEventListener('change',buscar);$('buscar').addEventListener('click',function(){last=null;buscar();});}
   $('f').addEventListener('submit',function(ev){ev.preventDefault();var doc=$('doc').value.trim();if(!doc){$('e').textContent='Escribe el número del documento.';return;}
     if(t==='ENTREGA'&&!found&&!$('cli').value.trim()){last=null;buscar();return;}
+    var vsel=$('veh')?$('veh').value:'';if(vsel&&!vehiculoOk(vsel)){modal('<h3>Vehículo sin preoperacional</h3><p class="hint">'+esc(vsel)+' no está disponible para montar rutas hoy. Haz la preoperacional o pídele al jefe de despachos que lo habilite.</p><div class="row"><button class="btn sec" id="mno">Cancelar</button><button class="btn pri" id="msi">Hacer preoperacional</button></div>');$('mno').addEventListener('click',cerrarModal);$('msi').addEventListener('click',function(){cerrarModal();state.preVeh=vsel;ir('preop');});return;}
     var rid=$('ruta')?$('ruta').value:'',ru=rs.filter(function(r){return r.id===rid;})[0];
     var s={id:uid('S'),tipo:t,documento:doc,cliente:$('cli').value.trim(),direccion:$('dir').value.trim(),observacion:$('obs').value.trim(),vehiculo:$('veh')?$('veh').value:'',fechaProgramada:ru&&/^\d{4}-\d{2}-\d{2}$/.test(ru.fecha)?ru.fecha:today(),rutaId:ru?ru.id:''};
     var local=Object.assign({},s,{ruta:ru?ru.nombre:'',estado:'PROGRAMADO',conductor:yo,creadoPor:yo,creadoEn:new Date().toISOString(),pendiente:true});
@@ -502,6 +504,51 @@ function cambiar(s,estado,o){
   pos().then(function(p){if(p.lat!=null){var q=outbox();q.forEach(function(x){if(x.k===op.k&&x.args[0]){x.args[0].lat=p.lat;x.args[0].lng=p.lng;}});set(LS.out,q);}sync();});
 }
 
+// ---------- preoperacional del vehículo ----------
+// El vehículo queda disponible para montar rutas del día cuando su preoperacional es APTO o el jefe de despachos lo habilita.
+function preopLocal(){var x=get('dp_preop_hoy',null);return x&&x.fecha===today()?x:null;}
+function vehiculoOk(placa){var p=(get(LS.cfg,{}).preop)||{};if(!placa||p.obligatoria===false||!p.items)return true;placa=String(placa).toUpperCase();
+  var l=preopLocal();if(l&&l.vehiculo===placa)return l.resultado==='APTO';var e=p.fecha===today()?(p.estado||{})[placa]:'';return e==='APTO'||e==='HABILITADO';}
+function preopCard(){var p=(get(LS.cfg,{}).preop)||{};if(!p.items)return '';var l=preopLocal(),m=p.fecha===today()?p.mia:null,hecha=l||m;
+  if(hecha&&hecha.resultado!=='APTO'&&p.fecha===today()&&(p.estado||{})[hecha.vehiculo]==='HABILITADO')return '<button class="tile" id="tPre"><span class="ti">✅</span><span><b>Vehículo habilitado</b><small>'+esc(hecha.vehiculo)+' · el jefe de despachos lo habilitó para hoy</small></span><i>›</i></button>';
+  if(hecha)return '<button class="tile" id="tPre"><span class="ti">'+(hecha.resultado==='APTO'?'✅':'⛔')+'</span><span><b>Preoperacional '+(hecha.resultado==='APTO'?'hecha':'NO APTA')+'</b><small>'+esc(hecha.vehiculo)+' · '+(hecha.resultado==='APTO'?'disponible para rutas hoy':'el jefe de despachos debe habilitarlo')+(l&&l.pendiente?' · por enviar':'')+'</small></span><i>›</i></button>';
+  return '<button class="tile" id="tPre" style="border:2px solid var(--warn)"><span class="ti">📝</span><span><b>Haz la preoperacional</b><small>Sin ella tu vehículo no queda disponible para las rutas de hoy</small></span><i>›</i></button>';}
+function vPreop(){
+  var cfg=get(LS.cfg,{}),p=cfg.preop||{},items=p.items||[],crit=p.criticos||[],veh=cfg.vehiculos||[],yo=(ses()||{}).user,sel=state.preVeh||((veh.filter(function(v){return v.conductor===yo;})[0]||{}).placa)||'';
+  var hold={tablero:null,items:{},obs:{},fotos:{}},l=preopLocal();
+  if(!items.length){app.innerHTML='<button class="back" id="bk">‹ Volver</button><div class="empty">Sincroniza para cargar la lista de la preoperacional.</div>';$('bk').addEventListener('click',function(){ir('list');});return;}
+  app.innerHTML='<button class="back" id="bk">‹ Volver</button><form id="f"><div class="card"><h2>Preoperacional del vehículo</h2>'+(l?'<p class="hint">Ya hiciste hoy la de '+esc(l.vehiculo)+' ('+esc(l.resultado)+'). Puedes hacer otra si cambias de vehículo.</p>':'')+
+    '<label for="pv">Vehículo</label><select id="pv" required><option value="">Elige el vehículo</option>'+veh.map(function(v){return '<option value="'+esc(v.placa)+'"'+(String(v.placa)===sel?' selected':'')+'>'+esc(v.placa+(v.tipo?' · '+v.tipo:''))+'</option>';}).join('')+'</select>'+
+    '<label for="km">Kilometraje</label><input id="km" inputmode="numeric" placeholder="Ej. 120500" required>'+
+    '<label>Foto del tablero (obligatoria)</label><div class="photos" id="ftab"></div><input type="file" id="ftabIn" accept="image/*" capture="environment" hidden><button type="button" class="addfoto" id="ftabBt">📷 Tomar foto del tablero</button></div>'+
+    '<div class="card"><h2 style="font-size:17px">Revisión</h2><p class="hint" style="margin-top:-6px">Marca cada punto. Si algo está mal, escribe qué pasa y toma una foto. ⚠️ = crítico: si está mal, el vehículo queda NO APTO.</p>'+
+    items.map(function(it,i){return '<div class="pit" data-i="'+i+'"><div class="pit-h"><b>'+(crit.indexOf(it)>=0?'⚠️ ':'')+esc(it)+'</b></div><div class="seg"><button type="button" data-v="B">Bien</button><button type="button" data-v="M">Mal</button><button type="button" data-v="NA">N/A</button></div>'+
+      '<div class="pit-m" hidden><textarea placeholder="¿Qué pasa?"></textarea><div class="photos"></div><input type="file" accept="image/*" capture="environment" hidden><button type="button" class="addfoto">📷 Foto de la falla</button></div></div>';}).join('')+
+    '<label for="pobs">Observación general (opcional)</label><textarea id="pobs"></textarea><button class="btn pri" id="b">Enviar preoperacional</button><div class="err" id="e"></div></div></form>';
+  $('bk').addEventListener('click',function(){state.preVeh=null;ir('list');});
+  function foto1(inp,bt,box,setter){bt.addEventListener('click',function(){inp.click();});inp.addEventListener('change',function(){var f=this.files&&this.files[0];this.value='';if(!f)return;shrink(f).then(function(d){setter(d);box.innerHTML='<div><img src="'+d+'" alt=""><button type="button" aria-label="Quitar">✕</button></div>';bt.hidden=true;box.querySelector('button').addEventListener('click',function(){setter(null);box.innerHTML='';bt.hidden=false;});}).catch(function(e){toast(e.message);});});}
+  foto1($('ftabIn'),$('ftabBt'),$('ftab'),function(d){hold.tablero=d;});
+  each('.pit',function(d){var it=items[+d.getAttribute('data-i')],m=d.querySelector('.pit-m');
+    [].forEach.call(d.querySelectorAll('.seg button'),function(b){b.addEventListener('click',function(){hold.items[it]=b.getAttribute('data-v');[].forEach.call(d.querySelectorAll('.seg button'),function(x){x.classList.toggle('on',x===b);});m.hidden=hold.items[it]!=='M';d.classList.remove('falta');});});
+    m.querySelector('textarea').addEventListener('input',function(){hold.obs[it]=this.value;});
+    foto1(m.querySelector('input'),m.querySelector('.addfoto'),m.querySelector('.photos'),function(x){if(x)hold.fotos[it]=x;else delete hold.fotos[it];});});
+  $('f').addEventListener('submit',function(ev){ev.preventDefault();var e=$('e');e.textContent='';
+    var placa=$('pv').value,km=$('km').value.replace(/[^\d]/g,'');
+    if(!placa){e.textContent='Elige el vehículo.';return;}if(!km){e.textContent='Escribe el kilometraje.';return;}if(!hold.tablero){e.textContent='Toma la foto del tablero.';return;}
+    var falta=items.filter(function(it){return !hold.items[it];});if(falta.length){each('.pit',function(d){if(!hold.items[items[+d.getAttribute('data-i')]])d.classList.add('falta');});e.textContent='Falta revisar: '+falta.slice(0,3).join(', ')+(falta.length>3?' y '+(falta.length-3)+' más':'')+'.';return;}
+    var malos=items.filter(function(it){return hold.items[it]==='M';});
+    for(var i=0;i<malos.length;i++){if(!String(hold.obs[malos[i]]||'').trim()){e.textContent='Escribe qué pasa con: '+malos[i]+'.';return;}if(!hold.fotos[malos[i]]){e.textContent='Toma la foto de la falla: '+malos[i]+'.';return;}}
+    var id=uid('Q'),refs=['tablero'],fotos=[hold.tablero];malos.forEach(function(it){refs.push('item:'+it);fotos.push(hold.fotos[it]);});
+    var obs={};malos.forEach(function(it){obs[it]=String(hold.obs[it]).trim();});
+    var arg={id:id,vehiculo:placa,km:km,items:hold.items,obs:obs,observacion:$('pobs').value.trim(),fotosRef:refs,fechaHora:new Date().toISOString(),sinSenal:!navigator.onLine};
+    var criticas=malos.filter(function(it){return crit.indexOf(it)>=0;}),res=criticas.length?'NO APTO':'APTO';
+    $('b').disabled=true;
+    if(!enqueue({k:uid('K'),fn:'despPreoperacional',args:[arg],fotos:fotos,servicioId:id,doc:'preoperacional '+placa})){$('b').disabled=false;return;}
+    set('dp_preop_hoy',{fecha:today(),vehiculo:String(placa).toUpperCase(),resultado:res,pendiente:true});state.preVeh=null;
+    modal('<div style="font-size:46px">'+(res==='APTO'?'✅':'⛔')+'</div><h3>'+(res==='APTO'?'Vehículo APTO':'Vehículo NO APTO')+'</h3><p class="hint">'+(res==='APTO'?esc(placa)+' queda disponible para las rutas de hoy.'+(malos.length?' La oficina verá las fallas que reportaste.':''):'Falla crítica en: '+esc(criticas.join(', '))+'. Avisamos al jefe de despachos; solo él puede habilitar el vehículo.')+'</p><button class="btn pri" id="mok">Entendido</button>');
+    $('mok').addEventListener('click',function(){cerrarModal();ir('list');});sync();});
+}
+
 // ---------- deslizar hacia abajo para actualizar ----------
 (function(){var y0=null,dy=0,ptr=$('ptr');
   document.addEventListener('touchstart',function(e){if(window.scrollY>0||!ses()||!ses().token||$('nav').hidden||state.view==='mapa'||(e.target.closest&&e.target.closest('#mapa,.modal,.sendbar')))return;y0=e.touches[0].clientY;dy=0;},{passive:true});
@@ -509,12 +556,12 @@ function cambiar(s,estado,o){
   document.addEventListener('touchend',function(){if(y0==null)return;var listo=dy/2.2>=55;y0=null;
     if(!listo){ptr.style.height='0';return;}
     ptr.firstChild.textContent=navigator.onLine?'Actualizando…':'Sin señal';ptr.style.height='40px';
-    var t0=Date.now();sync().then(function(){if(state.view==='historial')render(true);setTimeout(function(){ptr.style.height='0';},Math.max(0,500-(Date.now()-t0)));if(!navigator.onLine)toast('Sin señal por ahora.');});});
+    var t0=Date.now();set('dp_cfg_t',0);sync().then(function(){if(state.view==='historial')render(true);setTimeout(function(){ptr.style.height='0';},Math.max(0,500-(Date.now()-t0)));if(!navigator.onLine)toast('Sin señal por ahora.');});});
 })();
 
 // ---------- arranque ----------
 fab.addEventListener('click',function(){state.view='nuevo';render();});
-$('btnSync').addEventListener('click',function(){if(state.syncing)return;set(LS.err,[]);sync().then(function(){if(!navigator.onLine)toast('Sin señal por ahora.');});});
+$('btnSync').addEventListener('click',function(){if(state.syncing)return;set(LS.err,[]);set('dp_cfg_t',0);sync().then(function(){if(!navigator.onLine)toast('Sin señal por ahora.');});});
 $('btnAjustes').addEventListener('click',function(){state.view='ajustes';render();});
 window.addEventListener('online',function(){showNet();sync();});
 window.addEventListener('offline',showNet);
