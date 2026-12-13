@@ -3,7 +3,7 @@
 name: App Android
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
     paths: ['app.js','gps.js','config.js','index.html','android/**','package.json','capacitor.config.json','.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
@@ -55,7 +55,8 @@ jobs:
           ./gradlew --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/despachos-delta-oil.apk"
       - name: Publicar
-        if: steps.k.outputs.ok == 'si'
+        # Solo main publica el Release; las ramas de prueba dejan el APK como artefacto de la ejecución.
+        if: steps.k.outputs.ok == 'si' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
