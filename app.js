@@ -69,23 +69,48 @@ function sync(){
       var q=outbox();if(q[0]&&q[0].k===op.k){q.shift();set(LS.out,q);}
       var errs=get(LS.err,[]);errs.push('No se pudo enviar ('+(op.doc||'')+'): '+e.message);set(LS.err,errs.slice(-5));toast('No se pudo enviar: '+e.message);return next();});
   }
-  return next().then(function(){state.lastNet='';return refresh();}).catch(function(e){if(e&&e.net)state.lastNet=e.detail||'sin conexión';}).then(function(){state.syncing=false;showNet();if(state.view==='list')render();});
+  var p=state.sinLote?next().then(refresh):lote().catch(function(e){if(/Acci[oó]n no v[aá]lida/.test(e&&e.message||'')){state.sinLote=true;return next().then(refresh);}throw e;});
+  return p.then(function(){state.lastNet='';}).catch(function(e){if(e&&e.net)state.lastNet=e.detail||'sin conexión';}).then(function(){state.syncing=false;showNet();if(state.view==='list')render();});
 }
-function refresh(){
-  return rpc('despMisServicios',[]).then(function(list){
-    // Lo que sigue en la bandeja de salida manda sobre lo que dice el servidor.
+// Envía la bandeja en lotes (máx. 15 registros y 3 fotos por viaje); el servidor responde con la lista ya actualizada.
+function lote(){
+  var o=outbox();if(!o.length)return refresh();
+  var sel=[],fotos=0;for(var i=0;i<o.length&&sel.length<15;i++){if(o[i].foto&&!o[i].fotoId){if(fotos>=3)break;fotos++;}sel.push(o[i]);}
+  var mas=sel.length<o.length,s=ses();
+  var ops=sel.map(function(op){var a=JSON.parse(JSON.stringify(op.args));if(op.fotoId&&a[0])a[0].fotoId=op.fotoId;var x={k:op.k,fn:op.fn,args:a};if(op.foto&&!op.fotoId)x.foto=op.foto;return x;});
+  return call({a:'lote',token:s&&s.token,ops:ops,refrescar:!mas}).catch(handleAuth).then(function(r){
+    var res={};(r&&r.resultados||[]).forEach(function(x){res[x.k]=x;});
+    var q=outbox(),errs=get(LS.err,[]),quedan=[];
+    q.forEach(function(op){var x=res[op.k];if(!x){quedan.push(op);return;}if(x.ok)return;
+      if(x.fotoId){op.fotoId=x.fotoId;delete op.foto;}
+      if(x.reintentar||/SESION_EXPIRADA|CAMBIO_CONTRASENA/.test(x.error)){quedan.push(op);return;}
+      // El servidor rechazó el registro: se saca de la bandeja para no bloquear lo demás.
+      errs.push('No se pudo enviar ('+(op.doc||'')+'): '+x.error);toast('No se pudo enviar: '+x.error);});
+    var avanzo=quedan.length<q.length;set(LS.out,quedan);set(LS.err,errs.slice(-5));
+    if(r&&r.corte)handleAuth(new Error(r.corte));
+    if(r&&r.servicios){aplicar(r.servicios);if(r.config){set(LS.cfg,r.config);if(window.GPS&&r.config.gps)GPS.politica(r.config.gps);}}
+    if(mas&&avanzo)return lote();
+    if(!(r&&r.servicios))return refresh();
+  });
+}
+// Lo que sigue en la bandeja de salida manda sobre lo que dice el servidor.
+function aplicar(list){
     var nuevos={},cambia={};outbox().forEach(function(op){if(op.fn==='despRegistrarServicio')nuevos[op.args[0].id]=1;else if(op.servicioId)cambia[op.servicioId]=1;});
     var loc={};services().forEach(function(s){loc[s.id]=s;});
     var ids={};list.forEach(function(s){ids[s.id]=1;var l=loc[s.id];if(cambia[s.id]&&l){s.estado=l.estado;s.motivoNovedad=l.motivoNovedad;s.pendiente=true;}});
     Object.keys(nuevos).forEach(function(id){if(!ids[id]&&loc[id]){loc[id].pendiente=true;list.unshift(loc[id]);}});
     saveServices(list);if(window.GPS)GPS.revisar(list);
+}
+function refresh(){
+  return rpc('despMisServicios',[]).then(function(list){
+    aplicar(list);
     return rpc('despConfigApp',[]).then(function(c){set(LS.cfg,c);if(window.GPS&&c&&c.gps)GPS.politica(c.gps);}).catch(function(){});
   });
 }
 
 // ---------- ubicación y fotos ----------
-function pos(){return new Promise(function(res){if(!navigator.geolocation)return res({});var done=false;setTimeout(function(){if(!done){done=true;res({});}},8000);navigator.geolocation.getCurrentPosition(function(p){if(!done){done=true;res({lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6)});}},function(){if(!done){done=true;res({});}},{enableHighAccuracy:true,timeout:7500,maximumAge:60000});});}
-function shrink(file){return new Promise(function(res,rej){var img=new Image(),url=URL.createObjectURL(file);img.onload=function(){var m=1280,w=img.width,h=img.height,k=Math.min(1,m/Math.max(w,h));var c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);res(c.toDataURL('image/jpeg',0.7));};img.onerror=function(){rej(new Error('No se pudo leer la foto.'));};img.src=url;});}
+function pos(){var u=window.GPS&&GPS.ultimo&&GPS.ultimo();if(u)return Promise.resolve(u);return new Promise(function(res){if(!navigator.geolocation)return res({});var done=false;setTimeout(function(){if(!done){done=true;res({});}},4000);navigator.geolocation.getCurrentPosition(function(p){if(!done){done=true;res({lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6)});}},function(){if(!done){done=true;res({});}},{enableHighAccuracy:true,timeout:3800,maximumAge:120000});});}
+function shrink(file){return new Promise(function(res,rej){var img=new Image(),url=URL.createObjectURL(file);img.onload=function(){var m=1024,w=img.width,h=img.height,k=Math.min(1,m/Math.max(w,h));var c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);res(c.toDataURL('image/jpeg',0.68));};img.onerror=function(){rej(new Error('No se pudo leer la foto.'));};img.src=url;});}
 function photoField(){return '<label>Foto (opcional)</label><input type="file" id="foto" accept="image/*" capture="environment"><div class="photo" id="fotoPrev" hidden><img id="fotoImg" alt=""><button type="button" class="back" id="fotoDel">Quitar foto</button></div>';}
 function bindPhoto(holder){
   $('foto').addEventListener('change',function(){var f=this.files&&this.files[0];if(!f)return;shrink(f).then(function(d){holder.foto=d;$('fotoImg').src=d;$('fotoPrev').hidden=false;}).catch(function(e){toast(e.message);});});
@@ -192,14 +217,13 @@ function vCambio(){
     $('b').disabled=true;cambiar(s,state.cambio,{motivo:nov?$('mot').value:'',detalle:$('det').value.trim(),foto:hold.foto});});
 }
 function cambiar(s,estado,o){
-  pos().then(function(p){
-    var ev={id:uid('E'),servicioId:s.id,estado:estado,motivo:o.motivo||'',detalle:o.detalle||'',fechaHora:new Date().toISOString(),lat:p.lat,lng:p.lng,sinSenal:!navigator.onLine};
-    var op={k:uid('K'),fn:'despCambiarEstado',args:[ev],servicioId:s.id,doc:s.documento};if(o.foto)op.foto=o.foto;
-    if(!enqueue(op)){if(o.foto){delete op.foto;if(!enqueue(op))return;toast('Se guardó sin la foto por falta de espacio.');}else return;}
-    patchLocal(s.id,{estado:estado,motivoNovedad:estado==='NOVEDAD'?ev.motivo:'',pendiente:true});
-    if(estado==='EN RUTA'&&window.GPS)GPS.iniciar();
-    toast(estado==='NOVEDAD'?'Novedad registrada.':'Estado actualizado.');state.view=estado==='EN RUTA'?'detalle':'list';render();sync();
-  });
+  var ev={id:uid('E'),servicioId:s.id,estado:estado,motivo:o.motivo||'',detalle:o.detalle||'',fechaHora:new Date().toISOString(),sinSenal:!navigator.onLine};
+  var op={k:uid('K'),fn:'despCambiarEstado',args:[ev],servicioId:s.id,doc:s.documento};if(o.foto)op.foto=o.foto;
+  if(!enqueue(op)){if(o.foto){delete op.foto;if(!enqueue(op))return;toast('Se guardó sin la foto por falta de espacio.');}else return;}
+  patchLocal(s.id,{estado:estado,motivoNovedad:estado==='NOVEDAD'?ev.motivo:'',pendiente:true});
+  if(estado==='EN RUTA'&&window.GPS)GPS.iniciar();
+  toast(estado==='NOVEDAD'?'Novedad registrada.':'Estado actualizado.');state.view=estado==='EN RUTA'?'detalle':'list';render();
+  pos().then(function(p){if(p.lat!=null){var q=outbox();q.forEach(function(x){if(x.k===op.k&&x.args[0]){x.args[0].lat=p.lat;x.args[0].lng=p.lng;}});set(LS.out,q);}sync();});
 }
 
 // ---------- arranque ----------
