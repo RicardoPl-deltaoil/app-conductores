@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "146567699105",
+    "project_id": "despachos-delta-oil",
+    "storage_bucket": "despachos-delta-oil.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:146567699105:android:b0c31c73bb09a18a7daee0",
+        "android_client_info": {
+          "package_name": "co.deltaoil.despachos"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA1UOYIu9fmuId3ygJ3K-VXMswlO8g-VQM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
