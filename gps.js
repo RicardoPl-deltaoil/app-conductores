@@ -55,6 +55,8 @@ function punto(l){
   set('dp_gps_ult',[t,Math.round(l.latitude*1e6)/1e6,Math.round(l.longitude*1e6)/1e6]);
   var q=get(K.q,[]);q.push([t,Math.round(l.latitude*1e6)/1e6,Math.round(l.longitude*1e6)/1e6,l.accuracy==null?'':Math.round(l.accuracy),l.speed==null?'':Math.round(l.speed*10)/10]);
   if(q.length>5000)q=q.slice(-5000);set(K.q,q);flush(false);
+  // La app aprovecha que sigue viva en segundo plano para buscar servicios y mensajes nuevos.
+  if(window.GPSTick)try{window.GPSTick();}catch(e){}
 }
 function pedirNotificaciones(){
   if(!plugin('LocalNotifications'))return Promise.resolve();
@@ -98,6 +100,7 @@ var GPS={
   terminar:function(){parar();},
   enviar:function(){return flush(true);},
   pendientes:function(){return get(K.q,[]).length;},
+  pedirNotificaciones:function(){return pedirNotificaciones();},
   // Última posición del rastreo si tiene menos de 2 minutos (evita esperar al GPS al registrar un estado).
   ultimo:function(){var u=get('dp_gps_ult',null);return u&&Date.now()/1000-u[0]<120?{lat:u[1],lng:u[2]}:null;},
   activo:function(){return !!watcher;}
