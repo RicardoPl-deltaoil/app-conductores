@@ -307,6 +307,17 @@ var NATIVO=!!(window.GPS&&GPS.nativo);
 if(!NATIVO&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
 // App de Android: avisa cuando hay un APK más nuevo publicado.
 function vnum(v){return String(v||'0').split('.').map(function(x){return ('000'+(parseInt(x,10)||0)).slice(-3);}).join('.');}
+// Botón atrás de Android: vuelve a la pantalla anterior de la app (igual que "‹ Volver");
+// en el menú principal pide tocarlo dos veces para salir.
+var ultAtras=0;
+function atras(){
+  var m=$('modal');if(m&&!m.hidden){cerrarModal();return;}
+  var b=$('bloqueo'),bk=$('bk');
+  if(!(b&&!b.hidden)&&bk){bk.click();return;}
+  if(Date.now()-ultAtras<2000){window.Capacitor.nativePromise('App','exitApp',{}).catch(function(){});return;}
+  ultAtras=Date.now();toast('Toca atrás otra vez para salir');
+}
+if(NATIVO&&window.Capacitor&&Capacitor.isPluginAvailable&&Capacitor.isPluginAvailable('App')){try{Capacitor.nativeCallback('App','addListener',{eventName:'backButton'},function(){atras();});}catch(e){}}
 // Actualización obligatoria: si hay un APK más nuevo, la app queda bloqueada hasta instalarlo.
 // Lo pendiente sigue guardado y se envía en segundo plano; no se pierde nada.
 function revisarVersion(){if(!NATIVO||!CONFIG.UPDATE_URL||!navigator.onLine)return;
