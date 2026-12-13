@@ -370,7 +370,8 @@ function pintarMapa(l){
     if(!$('mapa'))return;if(state.mapa){try{state.mapa.remove();}catch(e){}}
     var oscuro=document.documentElement.getAttribute('data-theme')==='dark';
     var m=state.mapa=L.map('mapa',{zoomControl:true,attributionControl:true}).setView([4.65,-74.1],11);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/'+(oscuro?'dark_all':'voyager')+'/{z}/{x}/{y}{r}.png',{maxZoom:19,subdomains:'abcd',attribution:'© OpenStreetMap · © CARTO'}).addTo(m);
+    // Mapa base de OpenStreetMap (gratis, sin llave). En modo oscuro se oscurece con un filtro CSS.
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap',className:oscuro?'osm-oscuro':''}).addTo(m);
     var pts=[];
     l.forEach(function(s,i){var g=geo(s);if(!g)return;pts.push(g);var col=s.estado==='NOVEDAD'?'#d92d20':s.estado==='EN RUTA'?'#1570ef':'#c4000f';
       L.marker(g,{icon:L.divIcon({className:'',html:'<div class="pin" style="background:'+col+'"><b>'+(i+1)+'</b></div>',iconSize:[30,30],iconAnchor:[15,30]})}).addTo(m)
