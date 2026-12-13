@@ -53,7 +53,9 @@ function showNet(){
   else if(n){net.className='show';net.textContent=state.syncing?'Enviando '+n+' registro(s)…':n+' registro(s) pendientes de enviar.'+(state.lastNet?' Último intento: '+state.lastNet:'')+' Toca Sincronizar para reintentar.';}
   else if(errs.length){net.className='show err';net.textContent=errs[errs.length-1];}
   else{net.className='';net.textContent='';}
-  $('btnSync').hidden=!ses()||!ses().token;
+  var bs=$('btnSync');bs.hidden=!ses()||!ses().token;
+  // Mientras sincroniza: el botón dice "Sincronizando…", se ve oprimido y no acepta otro toque.
+  bs.disabled=!!state.syncing;bs.classList.toggle('busy',!!state.syncing);bs.textContent=state.syncing?'Sincronizando…':'Sincronizar';bs.setAttribute('aria-busy',state.syncing?'true':'false');
 }
 function sync(){
   var s=ses();if(state.syncing||!s||!s.token)return Promise.resolve();
@@ -295,7 +297,7 @@ function cambiar(s,estado,o){
 
 // ---------- arranque ----------
 fab.addEventListener('click',function(){state.view='nuevo';render();});
-$('btnSync').addEventListener('click',function(){set(LS.err,[]);sync().then(function(){if(!navigator.onLine)toast('Sin señal por ahora.');});});
+$('btnSync').addEventListener('click',function(){if(state.syncing)return;set(LS.err,[]);sync().then(function(){if(!navigator.onLine)toast('Sin señal por ahora.');});});
 $('btnOut').addEventListener('click',function(){var n=outbox().length;if(n&&!confirm('Tienes '+n+' registro(s) sin enviar. Si sales, se enviarán cuando vuelvas a ingresar con este usuario. ¿Salir?'))return;if(window.GPS)GPS.terminar();var s=ses();if(s&&s.token)call({a:'logout',token:s.token}).catch(function(){});set(LS.ses,{user:s&&s.user,token:null});state.view='login';render();});
 window.addEventListener('online',function(){showNet();sync();});
 window.addEventListener('offline',showNet);
