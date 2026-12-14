@@ -4,7 +4,7 @@
    reintento nunca duplica nada en el servidor. */
 (function(){
 'use strict';
-var LS={ses:'dp_session',cfg:'dp_cfg',svc:'dp_servicios',out:'dp_outbox',err:'dp_errores',msgs:'dp_msgs',msgU:'dp_msg_u',vistos:'dp_vistos',rvistas:'dp_rvistas',pref:'dp_pref'};
+var LS={ses:'dp_session',cfg:'dp_cfg',svc:'dp_servicios',out:'dp_outbox',err:'dp_errores',msgs:'dp_msgs',msgU:'dp_msg_u',vistos:'dp_vistos',rvistas:'dp_rvistas',pref:'dp_pref',prod:'dp_productos'};
 var app=document.getElementById('app'),fab=document.getElementById('fab'),net=document.getElementById('net');
 var state={view:'list',sel:null,syncing:false,tipo:'ENTREGA',q:'',filtro:'todos'};
 var MAX_FOTOS=5;
@@ -490,6 +490,7 @@ function vDetalle(){
     else h+='<button class="btn ok" data-go="'+cierre+'">'+(cierre==='ENTREGADO'?'Marcar entregado':'Marcar recogido')+'</button><button class="btn warn" data-go="NOVEDAD">Reportar novedad</button>';
   }
   app.innerHTML=h;
+  if(!f&&s.tipo!=='RECOGIDA')productos(s).catch(function(){});
   $('bk').addEventListener('click',function(){state.hist=null;if(state.desde==='historial')state.view='historial';else if(state.desde==='list')state.view='list';else if(state.desde==='mapa')state.view='mapa';else if(state.desde==='rutas')state.view='rutas';else{state.ruta=s.rutaId||'';state.view='ruta';}render();});
   each('[data-go]',function(b){b.addEventListener('click',function(){var e=b.getAttribute('data-go');if(e==='EN RUTA')return cambiar(s,e,{});state.cambio=e;state.view='cambio';render();});});
 }
@@ -501,21 +502,40 @@ function vCambio(){
   app.innerHTML='<button class="back" id="bk">‹ Volver</button><div class="card"><h2>'+(nov?'Reportar novedad':(ent?'Confirmar entrega':'Confirmar recogida'))+'</h2><p class="hint">'+esc(s.documento)+' · '+esc(s.cliente||'')+'</p><form id="f">'+
     (nov?'<label for="mot">Motivo</label><select id="mot" required>'+motOpts+'</select>':
       '<label>¿Cómo fue '+(ent?'la entrega':'la recogida')+'?</label><div class="seg" id="tipoE"><button type="button" data-p="0" class="on">Completa</button><button type="button" data-p="1">Parcial</button></div>'+
-      '<div id="parc" hidden><label for="dev">¿Qué no se '+(ent?'entregó o se devolvió':'recogió')+'?</label><textarea id="dev" placeholder="Ej. 2 canecas de 55 gal. de ACPM"></textarea><label for="mot">Motivo</label><select id="mot">'+motOpts+'</select></div>')+
+      '<div id="parc" hidden>'+(ent?'<label>Productos que el cliente no recibió</label><p class="hint" style="margin-top:0">Busca el producto y escribe la cantidad que no recibió.</p><div class="search"><input id="pq" type="search" placeholder="Buscar producto o código" autocomplete="off"></div><div id="prods" class="prods"><p class="hint">Cargando productos de la factura…</p></div><div id="psel" class="hint"></div>':'')+
+      '<label for="dev">'+(ent?'¿Algo más que no se entregó? (opcional si marcaste productos)':'¿Qué no se recogió?')+'</label><textarea id="dev" placeholder="'+(ent?'Ej. producto que no aparece en la lista':'Ej. 2 canecas de 55 gal.')+'"></textarea><label for="mot">Motivo</label><select id="mot">'+motOpts+'</select><p class="hint">Despachos decide si reprograma lo pendiente o lo cierra.</p></div>')+
     '<label for="det">'+(nov?'¿Qué pasó?':'Nota (opcional)')+'</label><textarea id="det"'+(nov?' required':'')+'></textarea>'+photoField()+
     '<button class="btn '+(nov?'pri':'ok')+'" id="b">'+(nov?'Enviar novedad':'Confirmar')+'</button><div class="err" id="e"></div></form><p class="hint">Se guarda la ubicación del celular si das permiso.</p></div>';
   bindPhoto(hold);
+  var prods=null;
+  if(!nov&&ent)productos(s).then(function(l){prods=l||[];pintarProds(prods);}).catch(function(e){prods=[];if($('prods'))$('prods').innerHTML='<p class="hint">'+esc(navigator.onLine?'No se pudieron cargar los productos: '+(e&&e.message||''):'Sin señal: escribe abajo qué no se entregó.')+'</p>';});
   if(!nov)[].forEach.call($('tipoE').querySelectorAll('button'),function(b){b.addEventListener('click',function(){parcial=b.getAttribute('data-p')==='1';[].forEach.call($('tipoE').querySelectorAll('button'),function(x){x.classList.toggle('on',x===b);});$('parc').hidden=!parcial;$('b').textContent=parcial?'Confirmar '+(ent?'entrega':'recogida')+' parcial':'Confirmar';});});
   $('bk').addEventListener('click',function(){state.view='detalle';render();});
   $('f').addEventListener('submit',function(ev){ev.preventDefault();
     if(nov&&!$('mot').value){$('e').textContent='Elige el motivo.';return;}
-    if(parcial&&!$('dev').value.trim()){$('e').textContent='Escribe qué no se '+(ent?'entregó':'recogió')+'.';return;}
+    var items=parcial&&ent?leerProds(prods):[];if(items===null){$('e').textContent='Hay una cantidad no recibida mayor que la facturada.';return;}
+    if(parcial&&!items.length&&!$('dev').value.trim()){$('e').textContent=ent?'Marca los productos que no recibió o escribe qué no se entregó.':'Escribe qué no se recogió.';return;}
     if(parcial&&!$('mot').value){$('e').textContent='Elige el motivo de la '+(ent?'entrega':'recogida')+' parcial.';return;}
-    $('b').disabled=true;cambiar(s,state.cambio,{motivo:nov||parcial?$('mot').value:'',detalle:$('det').value.trim(),fotos:hold.fotos,parcial:parcial,devuelto:parcial?$('dev').value.trim():''});});
+    $('b').disabled=true;cambiar(s,state.cambio,{motivo:nov||parcial?$('mot').value:'',detalle:$('det').value.trim(),fotos:hold.fotos,parcial:parcial,devuelto:parcial?$('dev').value.trim():'',items:items});});
 }
+// Productos de la factura (para la entrega parcial). Se guardan en el celular para usarlos sin señal.
+function productos(s){var c=get(LS.prod,{}),k=String(s.documento||''),x=c[k];if(x&&Date.now()-x.t<12*3600e3&&x.p.length)return Promise.resolve(x.p);
+  if(!navigator.onLine)return x?Promise.resolve(x.p):Promise.reject(new Error('Sin señal'));
+  return rpc('despProductosFactura',[k]).then(function(r){var l=(r&&r.productos)||[];var c2=get(LS.prod,{});Object.keys(c2).forEach(function(d){if(Date.now()-c2[d].t>3*86400e3)delete c2[d];});c2[k]={t:Date.now(),p:l};set(LS.prod,c2);return l;});}
+function fmtCant(n){return String(Math.round(Number(n||0)*1000)/1000).replace('.',',');}
+function pintarProds(l){var box=$('prods');if(!box)return;
+  if(!l.length){box.innerHTML='<p class="hint">Esta factura no tiene productos cargados. Escribe abajo qué no se entregó.</p>';var q=$('pq');if(q)q.parentNode.hidden=true;return;}
+  box.innerHTML=l.map(function(p,i){return '<div class="prod" data-i="'+i+'" data-t="'+esc((p.producto+' '+p.descripcion).toLowerCase())+'"><div class="prod-d"><b>'+esc(p.descripcion||p.producto)+'</b><small>'+esc(p.producto)+' · Facturado: '+esc(fmtCant(p.cantidad))+'</small></div><input type="number" inputmode="decimal" min="0" step="any" max="'+esc(p.cantidad)+'" placeholder="0" aria-label="No recibido de '+esc(p.descripcion||p.producto)+'"></div>';}).join('')+'<p class="hint" id="pnone" hidden>Ningún producto coincide con la búsqueda.</p>';
+  var q=$('pq');if(q)q.addEventListener('input',function(){var t=q.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/\s+/).filter(String),n=0;
+    [].forEach.call(box.querySelectorAll('.prod'),function(d){var tx=d.getAttribute('data-t').normalize('NFD').replace(/[\u0300-\u036f]/g,''),ok=t.every(function(w){return tx.indexOf(w)>=0;})||Number(d.querySelector('input').value)>0;d.hidden=!ok;if(ok)n++;});$('pnone').hidden=n>0;});
+  box.addEventListener('input',function(e){if(e.target.tagName!=='INPUT')return;var d=e.target.closest('.prod'),v=Number(String(e.target.value).replace(',','.')),mx=Number(e.target.getAttribute('max'));d.classList.toggle('on',v>0);d.classList.toggle('bad',v>mx);
+    var n=box.querySelectorAll('.prod.on').length;$('psel').textContent=n?n+' producto(s) marcados como no recibidos.':'';});}
+function leerProds(l){if(!l||!l.length||!$('prods'))return [];var out=[],mal=false;
+  [].forEach.call($('prods').querySelectorAll('.prod'),function(d){var p=l[+d.getAttribute('data-i')],v=Number(String(d.querySelector('input').value).replace(',','.'));if(!(v>0))return;if(p.cantidad>0&&v>p.cantidad)mal=true;out.push({producto:p.producto,descripcion:p.descripcion,cantidad:p.cantidad,noRecibido:v});});
+  return mal?null:out;}
 function cambiar(s,estado,o){
   var ev={id:uid('E'),servicioId:s.id,estado:estado,motivo:o.motivo||'',detalle:o.detalle||'',fechaHora:new Date().toISOString(),sinSenal:!navigator.onLine};
-  if(o.parcial){ev.parcial=true;ev.devuelto=o.devuelto;}
+  if(o.parcial){ev.parcial=true;ev.devuelto=o.devuelto;if(o.items&&o.items.length)ev.items=o.items;}
   var op={k:uid('K'),fn:'despCambiarEstado',args:[ev],servicioId:s.id,doc:s.documento};if(o.fotos&&o.fotos.length)op.fotos=o.fotos.slice();
   if(!enqueue(op)){if(op.fotos){delete op.fotos;if(!enqueue(op))return;toast('Se guardó sin las fotos por falta de espacio.');}else return;}
   patchLocal(s.id,{estado:estado,motivoNovedad:estado==='NOVEDAD'?ev.motivo:'',parcial:o.parcial?'SI':'',pendiente:true});
