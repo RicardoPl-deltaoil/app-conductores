@@ -553,35 +553,42 @@ function preopCard(){var p=(get(LS.cfg,{}).preop)||{};if(!p.items)return '';var 
   if(hecha&&hecha.resultado!=='APTO'&&p.fecha===today()&&(p.estado||{})[hecha.vehiculo]==='HABILITADO')return '<button class="tile" id="tPre"><span class="ti">✅</span><span><b>Vehículo habilitado</b><small>'+esc(hecha.vehiculo)+' · el jefe de despachos lo habilitó para hoy</small></span><i>›</i></button>';
   if(hecha)return '<button class="tile" id="tPre"><span class="ti">'+(hecha.resultado==='APTO'?'✅':'⛔')+'</span><span><b>Preoperacional '+(hecha.resultado==='APTO'?'hecha':'NO APTA')+'</b><small>'+esc(hecha.vehiculo)+' · '+(hecha.resultado==='APTO'?'disponible para rutas hoy':'el jefe de despachos debe habilitarlo')+(l&&l.pendiente?' · por enviar':'')+'</small></span><i>›</i></button>';
   return '<button class="tile" id="tPre" style="border:2px solid var(--warn)"><span class="ti">📝</span><span><b>Haz la preoperacional</b><small>Sin ella tu vehículo no queda disponible para las rutas de hoy</small></span><i>›</i></button>';}
+function preopPreguntas(p){// v1.11: preguntas con tipo (F-PR-23); si el servidor es anterior, la lista vieja de 22 ítems (Bien/Mal/N/A)
+  if(Array.isArray(p.preguntas)&&p.preguntas.length)return p.preguntas.map(function(q){return {p:q.p,t:q.t==='SN'?'SN':'BM',ok:q.t==='SN'?(q.ok==='NO'?'NO':'SI'):'B',opc:!!q.opc,crit:!!q.crit};});
+  var crit=p.criticos||[];return (p.items||[]).map(function(it){return {p:it,t:'BMN',ok:'B',opc:false,crit:crit.indexOf(it)>=0};});}
+function preopMalo(q,v){return !!v&&(q.t==='SN'?v!==q.ok:v==='M');}
 function vPreop(){
-  var cfg=get(LS.cfg,{}),p=cfg.preop||{},items=p.items||[],crit=p.criticos||[],veh=cfg.vehiculos||[],yo=(ses()||{}).user,sel=state.preVeh||((veh.filter(function(v){return v.conductor===yo;})[0]||{}).placa)||'';
+  var cfg=get(LS.cfg,{}),p=cfg.preop||{},qs=preopPreguntas(p),f23=!!(p.formato&&p.preguntas&&p.preguntas.length),todasCrit=f23&&qs.every(function(q){return q.opc||q.crit;}),veh=cfg.vehiculos||[],yo=(ses()||{}).user,sel=state.preVeh||((veh.filter(function(v){return v.conductor===yo;})[0]||{}).placa)||'';
   var hold={tablero:null,items:{},obs:{},fotos:{}},l=preopLocal();
-  if(!items.length){app.innerHTML='<button class="back" id="bk">‹ Volver</button><div class="empty">Sincroniza para cargar la lista de la preoperacional.</div>';$('bk').addEventListener('click',function(){ir('list');});return;}
-  app.innerHTML='<button class="back" id="bk">‹ Volver</button><form id="f"><div class="card"><h2>Preoperacional del vehículo</h2>'+(l?'<p class="hint">Ya hiciste hoy la de '+esc(l.vehiculo)+' ('+esc(l.resultado)+'). Puedes hacer otra si cambias de vehículo.</p>':'')+
+  if(!qs.length){app.innerHTML='<button class="back" id="bk">‹ Volver</button><div class="empty">Sincroniza para cargar la lista de la preoperacional.</div>';$('bk').addEventListener('click',function(){ir('list');});return;}
+  var BT={BM:[['B','Bien'],['M','Mal']],SN:[['SI','Sí'],['NO','No']],BMN:[['B','Bien'],['M','Mal'],['NA','N/A']]};
+  app.innerHTML='<button class="back" id="bk">‹ Volver</button><form id="f"><div class="card"><h2>Preoperacional del vehículo</h2>'+(f23?'<p class="hint" style="margin-top:-6px">'+esc(p.formato)+(p.titulo?' · '+esc(p.titulo):'')+'</p>':'')+(l?'<p class="hint">Ya hiciste hoy la de '+esc(l.vehiculo)+' ('+esc(l.resultado)+'). Puedes hacer otra si cambias de vehículo.</p>':'')+
     '<label for="pv">Vehículo</label><select id="pv" required><option value="">Elige el vehículo</option>'+veh.map(function(v){return '<option value="'+esc(v.placa)+'"'+(String(v.placa)===sel?' selected':'')+'>'+esc(v.placa+(v.tipo?' · '+v.tipo:''))+'</option>';}).join('')+'</select>'+
     '<label for="km">Kilometraje</label><input id="km" inputmode="numeric" placeholder="Ej. 120500" required>'+
     '<label>Foto del tablero (obligatoria)</label><div class="photos" id="ftab"></div><input type="file" id="ftabIn" accept="image/*" capture="environment" hidden><button type="button" class="addfoto" id="ftabBt">📷 Tomar foto del tablero</button></div>'+
-    '<div class="card"><h2 style="font-size:17px">Revisión</h2><p class="hint" style="margin-top:-6px">Marca cada punto. Si algo está mal, escribe qué pasa y toma una foto. ⚠️ = crítico: si está mal, el vehículo queda NO APTO.</p>'+
-    items.map(function(it,i){return '<div class="pit" data-i="'+i+'"><div class="pit-h"><b>'+(crit.indexOf(it)>=0?'⚠️ ':'')+esc(it)+'</b></div><div class="seg"><button type="button" data-v="B">Bien</button><button type="button" data-v="M">Mal</button><button type="button" data-v="NA">N/A</button></div>'+
-      '<div class="pit-m" hidden><textarea placeholder="¿Qué pasa?"></textarea><div class="photos"></div><input type="file" accept="image/*" capture="environment" hidden><button type="button" class="addfoto">📷 Foto de la falla</button></div></div>';}).join('')+
-    '<label for="pobs">Observación general (opcional)</label><textarea id="pobs"></textarea><button class="btn pri" id="b">Enviar preoperacional</button><div class="err" id="e"></div></div></form>';
+    '<div class="card"><h2 style="font-size:17px">Revisión <small class="pcnt" id="pcnt">0 de '+qs.filter(function(q){return !q.opc;}).length+'</small></h2><p class="hint" style="margin-top:-6px">Responde cada punto. Si algo está mal, escribe qué pasa'+(f23?' (y toma una foto si es una falla del vehículo)':' y toma una foto')+'. '+(todasCrit?'Todos los puntos obligatorios son críticos: si alguno está mal, el vehículo queda NO APTO. Los opcionales solo se reportan.':'⚠️ = crítico: si está mal, el vehículo queda NO APTO.')+'</p>'+
+    qs.map(function(q,i){return '<div class="pit" data-i="'+i+'"><div class="pit-h"><b>'+(q.crit&&!todasCrit?'⚠️ ':'')+esc(q.p)+'</b>'+(q.opc?' <small class="hint">(opcional)</small>':'')+'</div><div class="seg">'+BT[q.t].map(function(o){return '<button type="button" data-v="'+o[0]+'" class="'+(o[0]==='NA'?'':(preopMalo(q,o[0])?'bad':'good'))+'">'+o[1]+'</button>';}).join('')+'</div>'+
+      '<div class="pit-m" hidden><textarea placeholder="¿Qué pasa?"></textarea><div class="photos"></div><input type="file" accept="image/*" capture="environment" hidden><button type="button" class="addfoto">📷 Foto'+(q.t==='SN'?' (opcional)':' de la falla')+'</button></div></div>';}).join('')+
+    '<label for="pobs">'+(f23?'Observaciones (obligatorio; si no hay, escribe "Ninguna")':'Observación general (opcional)')+'</label><textarea id="pobs"></textarea><button class="btn pri" id="b">Enviar preoperacional</button><div class="err" id="e"></div></div></form>';
   $('bk').addEventListener('click',function(){state.preVeh=null;ir('list');});
   function foto1(inp,bt,box,setter){bt.addEventListener('click',function(){inp.click();});inp.addEventListener('change',function(){var f=this.files&&this.files[0];this.value='';if(!f)return;shrink(f).then(function(d){setter(d);box.innerHTML='<div><img src="'+d+'" alt=""><button type="button" aria-label="Quitar">✕</button></div>';bt.hidden=true;box.querySelector('button').addEventListener('click',function(){setter(null);box.innerHTML='';bt.hidden=false;});}).catch(function(e){toast(e.message);});});}
+  function cuenta(){$('pcnt').textContent=qs.filter(function(q){return !q.opc&&hold.items[q.p];}).length+' de '+qs.filter(function(q){return !q.opc;}).length;}
   foto1($('ftabIn'),$('ftabBt'),$('ftab'),function(d){hold.tablero=d;});
-  each('.pit',function(d){var it=items[+d.getAttribute('data-i')],m=d.querySelector('.pit-m');
-    [].forEach.call(d.querySelectorAll('.seg button'),function(b){b.addEventListener('click',function(){hold.items[it]=b.getAttribute('data-v');[].forEach.call(d.querySelectorAll('.seg button'),function(x){x.classList.toggle('on',x===b);});m.hidden=hold.items[it]!=='M';d.classList.remove('falta');});});
+  each('.pit',function(d){var q=qs[+d.getAttribute('data-i')],it=q.p,m=d.querySelector('.pit-m');
+    [].forEach.call(d.querySelectorAll('.seg button'),function(b){b.addEventListener('click',function(){hold.items[it]=b.getAttribute('data-v');[].forEach.call(d.querySelectorAll('.seg button'),function(x){x.classList.toggle('on',x===b);});m.hidden=!preopMalo(q,hold.items[it]);d.classList.remove('falta');cuenta();});});
     m.querySelector('textarea').addEventListener('input',function(){hold.obs[it]=this.value;});
     foto1(m.querySelector('input'),m.querySelector('.addfoto'),m.querySelector('.photos'),function(x){if(x)hold.fotos[it]=x;else delete hold.fotos[it];});});
   $('f').addEventListener('submit',function(ev){ev.preventDefault();var e=$('e');e.textContent='';
-    var placa=$('pv').value,km=$('km').value.replace(/[^\d]/g,'');
+    var placa=$('pv').value,km=$('km').value.replace(/[^\d]/g,''),pobs=$('pobs').value.trim();
     if(!placa){e.textContent='Elige el vehículo.';return;}if(!km){e.textContent='Escribe el kilometraje.';return;}if(!hold.tablero){e.textContent='Toma la foto del tablero.';return;}
-    var falta=items.filter(function(it){return !hold.items[it];});if(falta.length){each('.pit',function(d){if(!hold.items[items[+d.getAttribute('data-i')]])d.classList.add('falta');});e.textContent='Falta revisar: '+falta.slice(0,3).join(', ')+(falta.length>3?' y '+(falta.length-3)+' más':'')+'.';return;}
-    var malos=items.filter(function(it){return hold.items[it]==='M';});
-    for(var i=0;i<malos.length;i++){if(!String(hold.obs[malos[i]]||'').trim()){e.textContent='Escribe qué pasa con: '+malos[i]+'.';return;}if(!hold.fotos[malos[i]]){e.textContent='Toma la foto de la falla: '+malos[i]+'.';return;}}
-    var id=uid('Q'),refs=['tablero'],fotos=[hold.tablero];malos.forEach(function(it){refs.push('item:'+it);fotos.push(hold.fotos[it]);});
-    var obs={};malos.forEach(function(it){obs[it]=String(hold.obs[it]).trim();});
-    var arg={id:id,vehiculo:placa,km:km,items:hold.items,obs:obs,observacion:$('pobs').value.trim(),fotosRef:refs,fechaHora:new Date().toISOString(),sinSenal:!navigator.onLine};
-    var criticas=malos.filter(function(it){return crit.indexOf(it)>=0;}),res=criticas.length?'NO APTO':'APTO';
+    var falta=qs.filter(function(q){return !q.opc&&!hold.items[q.p];});if(falta.length){each('.pit',function(d){var q=qs[+d.getAttribute('data-i')];if(!q.opc&&!hold.items[q.p])d.classList.add('falta');});var d0=document.querySelector('.pit.falta');if(d0&&d0.scrollIntoView)d0.scrollIntoView({block:'center',behavior:'smooth'});e.textContent='Falta revisar: '+falta.slice(0,3).map(function(q){return q.p;}).join(', ')+(falta.length>3?' y '+(falta.length-3)+' más':'')+'.';return;}
+    var malos=qs.filter(function(q){return preopMalo(q,hold.items[q.p]);});
+    for(var i=0;i<malos.length;i++){var it=malos[i].p;if(!String(hold.obs[it]||'').trim()){e.textContent='Escribe qué pasa con: '+it+'.';return;}if(malos[i].t!=='SN'&&!hold.fotos[it]){e.textContent='Toma la foto de la falla: '+it+'.';return;}}
+    if(f23&&!pobs){e.textContent='Escribe las observaciones (si no hay, escribe "Ninguna").';$('pobs').focus();return;}
+    var id=uid('Q'),refs=['tablero'],fotos=[hold.tablero];malos.forEach(function(q){if(hold.fotos[q.p]){refs.push('item:'+q.p);fotos.push(hold.fotos[q.p]);}});
+    var obs={};malos.forEach(function(q){obs[q.p]=String(hold.obs[q.p]).trim();});
+    var arg={id:id,vehiculo:placa,km:km,items:hold.items,obs:obs,observacion:pobs,fotosRef:refs,fechaHora:new Date().toISOString(),sinSenal:!navigator.onLine};if(f23)arg.formato=p.formato;
+    var criticas=malos.filter(function(q){return q.crit;}).map(function(q){return q.p;}),res=criticas.length?'NO APTO':'APTO';
     $('b').disabled=true;
     if(!enqueue({k:uid('K'),fn:'despPreoperacional',args:[arg],fotos:fotos,servicioId:id,doc:'preoperacional '+placa})){$('b').disabled=false;return;}
     set('dp_preop_hoy',{fecha:today(),vehiculo:String(placa).toUpperCase(),resultado:res,pendiente:true});state.preVeh=null;
