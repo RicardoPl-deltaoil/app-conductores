@@ -90,7 +90,21 @@ function evaluar(){
   if(!s||!s.token){if(watcher)parar();return;}
   if(debe(get(K.pol,null))){if(!watcher)arrancar();}else if(watcher)parar();
 }
+// Solo responder durante el rastreo autorizado y con una lectura nueva.
+var ultimaSolicitud=0;
+function solicitar(id){
+  var t=Number(id),s=ses();
+  if(!t||t<=ultimaSolicitud||Date.now()-t>170000||!s||!s.token||!watcher||watcher==='pendiente'||!debe(get(K.pol,null))||!navigator.geolocation)return;
+  ultimaSolicitud=t;
+  navigator.geolocation.getCurrentPosition(function(p){
+    var actual=ses();
+    if(!actual||actual.token!==s.token||!watcher||!(p.timestamp>=t)||Date.now()-p.timestamp>60000||!debe(get(K.pol,null)))return;
+    punto({time:p.timestamp,latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,speed:p.coords.speed});
+    flush(true);
+  },function(){},{maximumAge:0,enableHighAccuracy:true,timeout:15000});
+}
 var GPS={
+  solicitar:solicitar,
   nativo:nativo,
   debe:debe,
   // Política que manda el servidor: {activo,inicio,fin,dias,forzadoHasta}.

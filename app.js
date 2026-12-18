@@ -134,6 +134,7 @@ function lote(){
     if(r&&r.corte)handleAuth(new Error(r.corte));
     if(r&&r.config){var pl=preopLocal();if(pl&&r.config.preop&&r.config.preop.mia&&r.config.preop.mia.vehiculo===pl.vehiculo)localStorage.removeItem('dp_preop_hoy');set(LS.cfg,r.config);set('dp_cfg_t',Date.now());if(window.GPS&&r.config.gps)GPS.politica(r.config.gps);revisarRutas(r.config.rutas||[]);pushInit();}
     if(r&&r.servicios)aplicar(r.servicios);
+    if(r&&r.solicitudGPS&&window.GPS&&GPS.solicitar)GPS.solicitar(r.solicitudGPS);
     if(r&&r.mensajes)mezclarMsgs(r.mensajes);
     if(mas&&avanzo)return lote();
     if(!(r&&r.servicios))return refresh();
