@@ -16,7 +16,18 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function uid(p){var r=(window.crypto&&crypto.randomUUID)?crypto.randomUUID().replace(/-/g,''):(Date.now().toString(36)+Math.random().toString(36).slice(2,12));return p+r.slice(0,24);}
 function $(id){return document.getElementById(id);}
 function each(sel,fn){[].forEach.call(app.querySelectorAll(sel),fn);}
-function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function today(ms){return new Date((ms==null?Date.now():ms)-5*3600000).toISOString().slice(0,10);}
+function vencido(s,dia){
+  var fecha=String(s.fechaProgramada||'').replace(/^'/,'').slice(0,10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(fecha)&&fecha<dia&&!fin(s);
+}
+function pendienteReal(s,cola){
+  return cola.some(function(x){return x.servicioId===s.id||(x.fn==='despRegistrarServicio'&&x.args[0].id===s.id);});
+}
+function anterior(s,lista){
+  if(!s.rutaId||!+s.orden||fin(s))return null;
+  return lista.find(function(x){return x.rutaId===s.rutaId&&x.fechaProgramada===s.fechaProgramada&&+x.orden>0&&+x.orden<+s.orden&&!fin(x)&&x.estado!=='NOVEDAD';});
+}
 function norm(s){return String(s==null?'':s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');}
 // Google Maps con la ruta desde la ubicación actual hasta el cliente (coordenadas si ya se ubicó la dirección).
 function destino(s){if(s.geoLat!==''&&s.geoLat!=null&&isFinite(+s.geoLat)&&isFinite(+s.geoLng))return (+s.geoLat)+','+(+s.geoLng);var d=[s.direccion,/^\d+$/.test(String(s.ciudad||''))?'':s.ciudad].filter(Boolean).join(', ');if(!/colombia/i.test(d))d+=', Colombia';return d;}
@@ -25,7 +36,7 @@ function mapaRuta(list){var l=list.slice(0,10),last=l.pop();return 'https://www.
 function when(iso){var d=new Date(iso);return isNaN(d)?'':d.toLocaleString('es-CO',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});}
 function hora(iso){var d=new Date(iso);return isNaN(d)?'':d.toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'});}
 var FIN=['ENTREGADO','RECOGIDO','CANCELADO'];
-function fin(s){return FIN.indexOf(s.estado)>=0;}
+function fin(s){return s.estado==="NO ENTREGADO"||FIN.indexOf(s.estado)>=0;}
 function cls(e){return String(e||'').replace(/\s+/g,'_');}
 var tt=null;function toast(m){var t=document.querySelector('.toast');if(!t){t=document.createElement('div');t.className='toast';document.body.appendChild(t);}t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(function(){t.hidden=true;},3800);}
 function ses(){return get(LS.ses,null);}
@@ -63,7 +74,10 @@ function handleAuth(e){
 // ---------- bandeja de salida ----------
 function outbox(){return get(LS.out,[]);}
 function enqueue(op){var o=outbox();o.push(op);return set(LS.out,o);}
-function services(){return get(LS.svc,[]);}
+function services(){
+  var dia=today(),cola=outbox();
+  return get(LS.svc,[]).filter(function(s){return !vencido(s,dia)&&s.estado!=='NO ENTREGADO';}).map(function(s){s.pendiente=pendienteReal(s,cola);return s;});
+}
 function saveServices(l){set(LS.svc,l);}
 function patchLocal(id,ch){var l=services();l.forEach(function(s){if(s.id===id)Object.keys(ch).forEach(function(k){s[k]=ch[k];});});saveServices(l);}
 function nFotos(op){return (op.fotos?op.fotos.length:0)+(op.foto&&!op.fotoId?1:0);}
@@ -98,7 +112,7 @@ function sync(){
       var errs=get(LS.err,[]);errs.push('No se pudo enviar ('+(op.doc||'')+'): '+e.message);set(LS.err,errs.slice(-5));toast('No se pudo enviar: '+e.message);return next();});
   }
   var p=state.sinLote?next().then(refresh):lote().catch(function(e){if(/Acci[oó]n no v[aá]lida/.test(e&&e.message||'')){state.sinLote=true;return next().then(refresh);}throw e;});
-  return p.then(function(){state.lastNet='';}).catch(function(e){if(e&&e.net)state.lastNet=e.detail||'sin conexión';}).then(function(){state.syncing=false;state.ultSync=Date.now();showNet();if(state.view==='mensajes')pintarChat();else if(['list','rutas','ruta'].indexOf(state.view)>=0&&!escribiendo()&&!(($('modal')||{}).hidden===false))render(true);});
+  return p.then(function(){state.lastNet='';}).catch(function(e){if(e&&e.net)state.lastNet=e.detail||'sin conexión';}).then(function(){state.syncing=false;state.ultSync=Date.now();showNet();if(state.view==='mensajes')pintarChat();else if(['list','rutas','ruta','detalle'].indexOf(state.view)>=0&&!escribiendo()&&!(($('modal')||{}).hidden===false))render(true);});
 }
 function escribiendo(){var a=document.activeElement;return !!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName));}
 // Envía la bandeja en lotes (máx. 15 registros y 3 fotos por viaje); el servidor responde con la lista ya actualizada y los mensajes nuevos.
@@ -265,7 +279,7 @@ function bindCards(desde){each('.svc',function(b){b.addEventListener('click',fun
 function rutasActivas(){
   var m={},orden=[],cfg=get(LS.cfg,{});
   function add(id,nombre,fecha){var k=id||'';if(!m[k]){m[k]={id:k,nombre:nombre||'Sin ruta',fecha:fecha||'',total:0,abiertos:0,hechos:0,nov:0};orden.push(k);}return m[k];}
-  (cfg.rutas||[]).forEach(function(r){add(r.id,r.nombre,r.fecha);});
+  (cfg.rutas||[]).forEach(function(r){if(!r.fecha||r.fecha>=today())add(r.id,r.nombre,r.fecha);});
   services().forEach(function(s){if(s.estado==='CANCELADO')return;var f=fin(s),r=m[s.rutaId||''];if(f&&!r)return;r=add(s.rutaId,s.ruta,String(s.fechaProgramada||'').slice(0,10));r.total++;if(f)r.hechos++;else r.abiertos++;if(s.estado==='NOVEDAD')r.nov++;});
   return orden.map(function(k){return m[k];}).filter(function(r){return r.id||r.abiertos;}).sort(function(a,b){if(!a.id!==!b.id)return a.id?-1:1;return (b.fecha||'').localeCompare(a.fecha||'')||a.nombre.localeCompare(b.nombre);});
 }
@@ -282,7 +296,7 @@ function vInicio(){
   var h='<h2>'+saludo+(ses()&&ses().user?', '+esc(ses().user):'')+'</h2>'+buscador('Buscar factura, cliente o dirección');
   h+='<div id="res"></div><div id="inicio">'+preopCard();
   h+='<div class="kpis"><div><b>'+open.length+'</b><span>Por atender</span></div><div><b>'+hechosHoy+'</b><span>Listos hoy</span></div><div><b style="color:'+(nov?'#d92d20':'inherit')+'">'+nov+'</b><span>Novedades</span></div></div>';
-  if(sig)h+='<div class="card next"><span class="kind">SIGUIENTE PARADA'+(sig.ruta?' · '+esc(sig.ruta):'')+'</span><h3>'+esc(sig.cliente||sig.documento)+'</h3><div class="hint">'+esc(sig.documento)+(sig.direccion?' · '+esc(sig.direccion):'')+'</div><div class="row"><button class="btn sec" id="sigVer">Ver servicio</button>'+(sig.direccion||geo(sig)?'<a class="btn map" target="_blank" rel="noopener" href="'+esc(mapa(sig))+'">📍 Cómo llegar</a>':'')+'</div></div>';
+  if(sig)h+='<div class="card next"><span class="kind">SIGUIENTE PEDIDO POR ENTREGAR'+(sig.ruta?' · '+esc(sig.ruta):'')+'</span><h3>'+esc(sig.cliente||sig.documento)+'</h3><div class="hint">'+esc(sig.documento)+(sig.direccion?' · '+esc(sig.direccion):'')+'</div><div class="row"><button class="btn sec" id="sigVer">Ver servicio</button>'+(sig.direccion||geo(sig)?'<a class="btn map" target="_blank" rel="noopener" href="'+esc(mapa(sig))+'">📍 Cómo llegar</a>':'')+'</div></div>';
   h+='<button class="tile" id="tAct"><span class="ti">🚚</span><span><b>Servicios activos</b><small>'+open.length+' servicio'+(open.length===1?'':'s')+' en '+rs.length+' ruta'+(rs.length===1?'':'s')+'</small></span><i>›</i></button>'+
     '<button class="tile" id="tMap"><span class="ti">🗺️</span><span><b>Mapa del día</b><small>Todas tus paradas y cómo llegar a la siguiente</small></span><i>›</i></button>'+
     '<button class="tile" id="tMsg"><span class="ti">💬</span><span><b>Mensajes</b><small>'+(nm?nm+' sin leer':'Escríbele a la oficina de despachos')+'</small></span><i>›</i></button>'+
@@ -316,27 +330,27 @@ function vRuta(){
   var k=state.ruta||'',r=rutasActivas().filter(function(x){return x.id===k;})[0]||{nombre:k?'Ruta':'Sin ruta'};
   var all=services().filter(function(s){return (s.rutaId||'')===k&&s.estado!=='CANCELADO';}),hayOrden=all.some(function(s){return +s.orden&&!fin(s);});
   var h='<button class="back" id="bk">‹ Servicios activos</button><h2>'+esc(r.nombre)+'</h2>'+(r.fecha?'<p class="hint" style="margin-top:-8px">'+esc(r.fecha)+'</p>':'')+
-    '<div class="acts">'+(k?'<button class="btn sec" id="ord">🧭 '+(hayOrden?'Reordenar':'Ordenar por cercanía')+'</button>':'')+'<button class="btn sec" id="verMapa">🗺️ Ver en mapa</button></div>'+
+    '<div class="acts"><button class="btn sec" id="verMapa">🗺️ Ver en mapa</button></div>'+
     buscador('Buscar en esta ruta')+chips([['todos','Todos'],['pend','Por atender'],['nov','Novedad'],['listos','Listos']])+'<div id="lst"></div>'+
     '<button class="btn sec" id="addR">+ Agregar factura a esta ruta</button>';
   app.innerHTML=h;
   function pintar(){var l=all.filter(function(s){return coincide(s)&&pasaFiltro(s);}),open=ordenar(l.filter(function(s){return !fin(s);})),done=l.filter(fin);
-    $('lst').innerHTML=(open.length?open.map(function(s){return card(s);}).join(''):(state.q||state.filtro!=='todos'?'':'<div class="empty">No quedan servicios por atender en esta ruta.</div>'))+(done.length?'<h2 style="margin-top:18px;font-size:16px">Listos</h2>'+done.map(function(s){return card(s);}).join(''):'')+(!l.length&&(state.q||state.filtro!=='todos')?'<div class="empty">Nada coincide con la búsqueda.</div>':'');bindCards('ruta');}
+    var prox=ordenar(all.filter(function(x){return !fin(x)&&x.estado!=='NOVEDAD';}))[0];$('lst').innerHTML=(prox&&!state.q&&state.filtro==='todos'?'<div class="card next"><b>📍 Siguiente parada · '+esc(prox.documento)+'</b><h3>'+esc(prox.cliente)+'</h3></div>':'')+(open.length?open.map(function(s){return card(s);}).join(''):(state.q||state.filtro!=='todos'?'':'<div class="empty">No quedan servicios por atender en esta ruta.</div>'))+(done.length?'<h2 style="margin-top:18px;font-size:16px">Listos</h2>'+done.map(function(s){return card(s);}).join(''):'')+(!l.length&&(state.q||state.filtro!=='todos')?'<div class="empty">Nada coincide con la búsqueda.</div>':'');bindCards('ruta');}
   bindBusca(pintar);pintar();
   $('bk').addEventListener('click',function(){ir('rutas');});
   $('addR').addEventListener('click',function(){state.rutaNuevo=k;state.view='nuevo';render();});
   $('verMapa').addEventListener('click',function(){state.mapaRuta=k;state.view='mapa';render();});
-  if($('ord'))$('ord').addEventListener('click',function(){ordenarRuta(k);});
+
 }
-// Orden por cercanía (opcional, por ruta): el servidor ubica las direcciones y ordena desde donde está el conductor.
-function ordenarRuta(k){
-  if(!navigator.onLine){toast('Necesitas señal para ordenar la ruta.');return;}
-  modal('<div class="spin"></div><h3>Ordenando la ruta…</h3><p class="hint">Ubicando las direcciones de los clientes.</p>');
-  pos().then(function(p){return rpc('despGeoRuta',[{rutaId:k,ordenar:true,lat:p.lat,lng:p.lng}]);}).then(function(r){
-    aplicarGeo(r.paradas||[],true);cerrarModal();
-    toast(r.sinUbicar?'Ruta ordenada. '+r.sinUbicar+' dirección(es) no se pudieron ubicar y quedaron al final.':'Ruta ordenada por cercanía.');if(state.view==='ruta')render();
-  }).catch(function(e){cerrarModal();toast('No se pudo ordenar: '+(e.net?'sin conexión':e.message));});
-}
+
+
+
+
+
+
+
+
+
 function aplicarGeo(paradas,conOrden){var by={};paradas.forEach(function(p){by[p.id]=p;});var l=services();l.forEach(function(s){var p=by[s.id];if(!p)return;if(p.lat!=null){s.geoLat=p.lat;s.geoLng=p.lng;}if(conOrden)s.orden=p.orden||'';});saveServices(l);}
 // ---------- mapa del día ----------
 var leafletP=null;
@@ -484,7 +498,9 @@ function vDetalle(){
   var h='<button class="back" id="bk">‹ Volver</button><div class="card"><div class="top" style="display:flex;justify-content:space-between"><span class="kind">'+esc(s.tipo)+(s.orden&&!f?' · PARADA '+esc(s.orden):'')+'</span><span>'+(s.parcial==='SI'&&f?'<span class="tag t-PARCIAL">PARCIAL</span> ':'')+'<span class="tag t-'+cls(s.estado)+'">'+esc(s.estado)+'</span></span></div><h2 style="margin-top:6px">'+esc(s.documento)+'</h2><div class="kv">'+
     '<span>'+(s.tipo==='RECOGIDA'?'Proveedor':'Cliente')+'</span><div>'+esc(s.cliente||'—')+'</div><span>Dirección</span><div>'+esc(s.direccion||'—')+'</div>'+(s.ciudad&&!/^\d+$/.test(String(s.ciudad))?'<span>Ciudad</span><div>'+esc(s.ciudad)+'</div>':'')+(s.telefono?'<span>Teléfono</span><div><a href="tel:'+esc(tel)+'">'+esc(s.telefono)+'</a></div>':'')+(s.ruta?'<span>Ruta</span><div>'+esc(s.ruta)+'</div>':'')+(s.fechaProgramada?'<span>Fecha</span><div>'+esc(String(s.fechaProgramada).slice(0,10))+'</div>':'')+(s.vehiculo?'<span>Vehículo</span><div>'+esc(s.vehiculo)+'</div>':'')+(s.observacion?'<span>Observación</span><div>'+esc(s.observacion)+'</div>':'')+(s.motivoNovedad?'<span>Novedad</span><div>'+esc(s.motivoNovedad)+'</div>':'')+
     '<span>Registrado</span><div>'+esc(when(s.creadoEn))+'</div></div>'+((s.direccion||geo(s))&&!f?'<a class="btn map" target="_blank" rel="noopener" href="'+esc(mapa(s))+'">📍 Cómo llegar</a>':'')+(s.pendiente?'<p class="pend">Hay cambios pendientes de enviar.</p>':'')+(s.estado==='CANCELADO'?'<p class="hint">La oficina canceló este servicio.</p>':'')+'</div>';
-  if(!f){
+  var antes=anterior(s,services());
+  if(antes)h+='<p class="hint">Primero atiende '+esc(antes.documento)+' o registra su novedad.</p>';
+  if(!f&&!antes){
     // Primero se inicia la ruta; después se puede entregar o reportar novedad.
     if(s.estado==='PROGRAMADO')h+='<button class="btn pri" data-go="EN RUTA">Iniciar ruta</button><p class="hint" style="text-align:center">Inicia la ruta para poder marcar '+(cierre==='ENTREGADO'?'entregado':'recogido')+' o reportar una novedad.</p>';
     else h+='<button class="btn ok" data-go="'+cierre+'">'+(cierre==='ENTREGADO'?'Marcar entregado':'Marcar recogido')+'</button><button class="btn warn" data-go="NOVEDAD">Reportar novedad</button>';
@@ -534,6 +550,7 @@ function leerProds(l){if(!l||!l.length||!$('prods'))return [];var out=[],mal=fal
   [].forEach.call($('prods').querySelectorAll('.prod'),function(d){var p=l[+d.getAttribute('data-i')],v=Number(String(d.querySelector('input').value).replace(',','.'));if(!(v>0))return;if(p.cantidad>0&&v>p.cantidad)mal=true;out.push({producto:p.producto,descripcion:p.descripcion,cantidad:p.cantidad,noRecibido:v});});
   return mal?null:out;}
 function cambiar(s,estado,o){
+  if(vencido(s,today())||anterior(s,services())){toast('Servicio vencido o fuera de turno. Revisa la ruta.');return;}
   var ev={id:uid('E'),servicioId:s.id,estado:estado,motivo:o.motivo||'',detalle:o.detalle||'',fechaHora:new Date().toISOString(),sinSenal:!navigator.onLine};
   if(o.parcial){ev.parcial=true;ev.devuelto=o.devuelto;if(o.items&&o.items.length)ev.items=o.items;}
   var op={k:uid('K'),fn:'despCambiarEstado',args:[ev],servicioId:s.id,doc:s.documento};if(o.fotos&&o.fotos.length)op.fotos=o.fotos.slice();
@@ -612,7 +629,21 @@ $('btnSync').addEventListener('click',function(){if(state.syncing)return;set(LS.
 $('btnAjustes').addEventListener('click',function(){state.view='ajustes';render();});
 window.addEventListener('online',function(){showNet();sync();});
 window.addEventListener('offline',showNet);
-document.addEventListener('visibilitychange',function(){if(!document.hidden)sync();});
+var diaActivo=today();
+function revisarCierre(){
+  if(diaActivo!==today()){
+    diaActivo=today();
+    if(['list','rutas','ruta','detalle','mapa','cambio'].indexOf(state.view)>=0){
+      state.sel=null;state.hist=null;state.ruta=null;ir('list');
+      toast('Nuevo día. Los servicios vencidos quedaron fuera de la programación.');
+    }
+  }
+}
+function programarCierre(){
+  setTimeout(function(){revisarCierre();programarCierre();},86400000-(Date.now()-18000000)%86400000+50);
+}
+programarCierre();
+document.addEventListener('visibilitychange',function(){if(!document.hidden){revisarCierre();sync();}});
 setInterval(function(){if(!document.hidden)sync();else if(Date.now()-(state.ultSync||0)>240000)sync();},120000);
 setInterval(function(){if(state.view==='mensajes'&&!document.hidden&&!state.syncing)sync();},20000);
 // Con el rastreo GPS activo la app sigue viva en segundo plano: cada 4 min busca servicios, rutas y mensajes nuevos.
