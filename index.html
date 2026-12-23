@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#c4000f">
-<title>Despachos · Delta Oil</title>
+<title>Delta Oil Operativa</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -81,7 +81,7 @@ input[readonly]{background:var(--soft)}
 html[data-theme=dark] .found{background:#12301f;color:#9fe5b9}
 .back{background:none;border:0;color:var(--r);font:600 16px system-ui,Arial,sans-serif;padding:6px 0;margin-bottom:6px}
 html[data-theme=dark] .back{color:#ff7a84}
-.toast{position:fixed;left:50%;bottom:calc(var(--navh) + 90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#17202a;color:#fff;padding:11px 16px;border-radius:10px;font-size:14px;z-index:50;max-width:90%;text-align:center;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.toast,#opAviso{position:fixed;left:50%;bottom:calc(var(--navh) + 90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#17202a;color:#fff;padding:11px 16px;border-radius:10px;font-size:14px;z-index:50;max-width:90%;text-align:center;box-shadow:0 6px 18px rgba(0,0,0,.3)}
 .tile{display:flex;align-items:center;gap:14px;width:100%;text-align:left;border:0;background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px;box-shadow:var(--sh);font:inherit;color:inherit}
 .tile .ti{font-size:28px;width:48px;height:48px;display:grid;place-items:center;background:#fff1f1;border-radius:12px;flex:none}
 html[data-theme=dark] .tile .ti{background:#3a1d20}
@@ -128,11 +128,32 @@ html[data-size=l] #mapa{zoom:.892857}html[data-size=xl] #mapa{zoom:.8}
 .opt{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.opt:last-child{border:0}
 .opt .seg{flex:none;min-width:200px}
 [hidden]{display:none!important}
+/* Selector de área y contenedor de Producción. El zoom de letra es solo de Conductores. */
+html[data-area=selector],html[data-area=produccion]{zoom:1}
+html[data-area=selector] body,html[data-area=produccion] body{overflow:hidden}
+/* Lo de Conductores (también lo que agrega después) no se ve, no se toca y no recibe foco. Los avisos sí. */
+html[data-area=selector] body>:not(.op-full):not(#opAviso):not(#bloqueo):not(.toast),
+html[data-area=produccion] body>:not(.op-full):not(#opAviso):not(#bloqueo):not(.toast){visibility:hidden!important}
+.op-full{position:fixed;inset:0;z-index:60}
+#selector{background:var(--bg);overflow:auto;padding:calc(28px + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom))}
+#selector .op-caja{max-width:440px;margin:0 auto}
+#selector h1{font-size:24px;margin:0 0 4px}
+#selector .tile{margin-top:14px;cursor:pointer}
+#selector .tile em{display:inline-block;margin-top:6px;font-style:normal;font-size:12px;font-weight:700;color:var(--warn)}
+#areaProduccion{background:#fff;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+#areaProduccion:before{content:'';position:absolute;left:0;right:0;top:0;height:env(safe-area-inset-top);background:#c4000f}
+#areaProduccion iframe{display:block;width:100%;height:100%;border:0}
+.toast{z-index:70}
+.modal.bloqueo{z-index:80}
+#opAviso{z-index:90}
+.mbox.upd .btn{text-align:center;text-decoration:none}
+/* Espacio para el título junto al botón de área. */
+header .logo{display:none}
 .osm-oscuro{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}
 </style>
 </head>
 <body class="sinnav">
-<header><div class="logo">D</div><h1>Despachos<small id="who">Delta Oil</small></h1><button id="btnSync" hidden>Sincronizar</button><button id="btnAjustes" class="ico" hidden aria-label="Ajustes">⚙️</button></header>
+<header><div class="logo">D</div><h1>Despachos<small id="who">Delta Oil</small></h1><button id="btnArea" aria-label="Cambiar de área">Área</button><button id="btnSync" hidden>Sincronizar</button><button id="btnAjustes" class="ico" hidden aria-label="Ajustes">⚙️</button></header>
 <div id="estado" hidden><i></i><span id="estadoTxt">En línea</span><b id="estadoPend"></b></div>
 <div id="net"></div>
 <div id="ptr"><span>↓ Desliza para actualizar</span></div>
@@ -145,8 +166,16 @@ html[data-size=l] #mapa{zoom:.892857}html[data-size=xl] #mapa{zoom:.8}
  <button data-v="mensajes"><span>💬</span>Mensajes<em id="msgN" hidden></em></button>
  <button data-v="historial"><span>🗂️</span>Historial</button>
 </nav>
+<div id="selector" class="op-full" hidden><div class="op-caja">
+ <h1>Delta Oil Operativa</h1><p class="hint">¿En qué área vas a trabajar?</p>
+ <button type="button" class="tile" id="opConductores"><span class="ti">🚚</span><span><b>Despachos · Conductores</b><small>Rutas, entregas, recogidas y preoperacional</small><em id="opPendC" hidden></em></span><i>›</i></button>
+ <button type="button" class="tile" id="opProduccion"><span class="ti">🏭</span><span><b>Producción</b><small>Órdenes de envasado, almacén, calidad y Bodega 21</small><em id="opPendP" hidden></em></span><i>›</i></button>
+ <p class="hint">Cada área usa su propio ingreso. Versión <span id="opVersion"></span><span data-upd-auto></span></p>
+</div></div>
+<div id="areaProduccion" class="op-full" hidden></div>
+<div id="opAviso" role="status" hidden></div>
 <script src="config.js"></script>
-<script src="gps.js"></script>
-<script src="app.js"></script>
+<script src="actualizador.js"></script>
+<script src="operativa.js"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 {
-  "name": "Despachos Delta Oil",
-  "short_name": "Despachos",
-  "description": "Registro de entregas, recogidas y novedades para conductores de Delta Oil.",
+  "name": "Delta Oil Operativa",
+  "short_name": "Operativa",
+  "description": "Despachos (conductores) y Producción de Delta Oil.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

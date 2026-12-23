@@ -29,6 +29,7 @@ public class MainActivity extends BridgeActivity {
                 manager.createNotificationChannel(channel);
             }
         }
+        registerPlugin(ActualizadorPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

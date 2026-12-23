@@ -4,7 +4,7 @@ name: App Android
 on:
   push:
     branches: [main, 'claude/**']
-    paths: ['app.js','gps.js','config.js','index.html','android/**','package.json','capacitor.config.json','.github/workflows/android.yml']
+    paths: ['app.js','gps.js','config.js','index.html','operativa.js','actualizador.js','produccion/**','scripts/**','android/**','package.json','capacitor.config.json','.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -29,10 +29,11 @@ jobs:
           V=$(node -p "require('./package.json').version")
           echo "name=$V" >> "$GITHUB_OUTPUT"
           echo "APP_VERSION_NAME=$V" >> "$GITHUB_ENV"
-          echo "APP_VERSION_CODE=$((10000 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=$((20000 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
       - name: Preparar app web
         run: |
           npm ci --no-audit --no-fund
+          npm test
           npm run www
           npx cap sync android
       - name: Llave de firma
@@ -61,7 +62,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v${{ steps.v.outputs.name }}"
-          NOTES="App de conductores Despachos Delta Oil ${{ steps.v.outputs.name }} (compilación ${{ github.run_number }}). Descarga despachos-delta-oil.apk en el celular Android e instálala."
+          NOTES="Delta Oil Operativa (Despachos y Producción) ${{ steps.v.outputs.name }} (compilación ${{ github.run_number }}). Descarga despachos-delta-oil.apk en el celular Android e instálala."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$RUNNER_TEMP/despachos-delta-oil.apk" --clobber
           else

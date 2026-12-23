@@ -1,11 +1,12 @@
 {
   "name": "app-conductores",
-  "version": "1.12.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "App de conductores de Despachos Delta Oil (PWA + app Android con Capacitor)",
+  "description": "Delta Oil Operativa: Despachos (conductores) y Producción (PWA + app Android con Capacitor)",
   "scripts": {
     "www": "node scripts/www.js",
-    "sync": "npm run www && npx cap sync android"
+    "sync": "npm run www && npx cap sync android",
+    "test": "node pruebas-despachos.cjs && node pruebas-integracion.cjs"
   },
   "dependencies": {
     "@capacitor-community/background-geolocation": "2.0.0",

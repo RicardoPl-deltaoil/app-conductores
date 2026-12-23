@@ -74,6 +74,8 @@ function handleAuth(e){
 // ---------- bandeja de salida ----------
 function outbox(){return get(LS.out,[]);}
 function enqueue(op){var o=outbox();o.push(op);return set(LS.out,o);}
+// Registros y puntos de recorrido que todavía son del usuario de la última sesión (aunque haya vencido).
+function porEnviar(){return outbox().length+get('dp_gps_cola',[]).length;}
 function services(){
   var dia=today(),cola=outbox();
   return get(LS.svc,[]).filter(function(s){return !vencido(s,dia)&&s.estado!=='NO ENTREGADO';}).map(function(s){s.pendiente=pendienteReal(s,cola);return s;});
@@ -163,11 +165,11 @@ function notificar(titulo,cuerpo,extra){
 }
 if(plug('LocalNotifications')){
   C.nativePromise('LocalNotifications','createChannel',{id:'avisos',name:'Avisos de despachos',description:'Servicios y rutas nuevas, mensajes de la oficina',importance:4,visibility:1,vibration:true}).catch(function(){});
-  try{C.nativeCallback('LocalNotifications','addListener',{eventName:'localNotificationActionPerformed'},function(d){var x=d&&d.notification&&d.notification.extra||{};if(!ses()||!ses().token)return;if(x.v==='mensajes')ir('mensajes');else if(x.r!=null){state.ruta=x.r;ir('ruta');}else ir('rutas');});}catch(e){}
+  try{C.nativeCallback('LocalNotifications','addListener',{eventName:'localNotificationActionPerformed'},function(d){var x=d&&d.notification&&d.notification.extra||{};if(!ses()||!ses().token)return;if(window.Operativa)Operativa.mostrar('conductores');if(x.v==='mensajes')ir('mensajes');else if(x.r!=null){state.ruta=x.r;ir('ruta');}else ir('rutas');});}catch(e){}
 }
 // ---------- avisos push (Firebase): llegan aunque la app esté cerrada ----------
 function pushOk(){return localStorage.getItem('dp_push_ok')===me()&&!!(get(LS.cfg,{}).push);}
-function abrirAviso(x){x=x||{};if(!ses()||!ses().token)return;if(x.v==='mensajes')ir('mensajes');else if(x.r){state.ruta=x.r;ir('ruta');}else ir('rutas');sync();}
+function abrirAviso(x){x=x||{};if(!ses()||!ses().token)return;if(window.Operativa)Operativa.mostrar('conductores');if(x.v==='mensajes')ir('mensajes');else if(x.r){state.ruta=x.r;ir('ruta');}else ir('rutas');sync();}
 function pushInit(){
   if(!plug('PushNotifications')||!ses()||!ses().token||!get(LS.cfg,{}).push||state.pushUser===me())return;
   if(!state.pushIni){state.pushIni=true;try{
@@ -256,12 +258,16 @@ function pasaFiltro(s){var f=state.filtro;if(f==='pend')return !fin(s)&&s.estado
 
 // ---------- pantallas ----------
 function vLogin(){
-  var s=ses(),n=outbox().length;
-  app.innerHTML='<div class="card"><h2>Ingresar</h2><form id="f"><label for="u">Usuario</label><input id="u" autocomplete="username" autocapitalize="none" required value="'+esc(s&&s.user||'')+'"><label for="p">Contraseña</label><input id="p" type="password" autocomplete="current-password" required><button class="btn pri" id="b">Ingresar</button><div class="err" id="e"></div></form>'+(n?'<p class="hint">Tienes '+n+' registro(s) guardados en el celular. Se enviarán al ingresar.</p>':'')+'</div><p class="hint" style="text-align:center">Usa el mismo usuario de la Plataforma Operativa.<br><small>Versión '+esc(window.CONFIG&&CONFIG.VERSION||'')+'</small></p>';
+  var s=ses(),n=porEnviar();
+  app.innerHTML='<div class="card"><h2>Ingresar</h2><form id="f"><label for="u">Usuario</label><input id="u" autocomplete="username" autocapitalize="none" required value="'+esc(s&&s.user||'')+'"><label for="p">Contraseña</label><input id="p" type="password" autocomplete="current-password" required><button class="btn pri" id="b">Ingresar</button><div class="err" id="e"></div></form>'+(n?'<p class="hint">Hay '+n+' registro(s) sin enviar'+(s&&s.user?' de '+esc(s.user):'')+' guardados en el celular. Se envían cuando ingrese ese usuario.</p>':'')+'</div><p class="hint" style="text-align:center">Usa el mismo usuario de la Plataforma Operativa.<br><small>Versión '+esc(window.CONFIG&&CONFIG.VERSION||'')+'<span data-upd-auto></span></small></p>';
   $('f').addEventListener('submit',function(ev){ev.preventDefault();var b=$('b');b.disabled=true;$('e').textContent='';
     call({a:'login',usuario:$('u').value.trim(),contrasena:$('p').value}).then(function(r){
-      var prev=ses();if(prev&&prev.user&&prev.user!==r.user){set(LS.out,[]);set(LS.svc,[]);set(LS.msgs,[]);set(LS.msgU,'');localStorage.removeItem(LS.vistos);localStorage.removeItem(LS.rvistas);}
+      var prev=ses(),otro=!!(prev&&prev.user&&String(prev.user).toLowerCase()!==String(r.user).toLowerCase());
+      // La bandeja se envía con la sesión activa: otro usuario no puede entrar mientras haya pendientes.
+      if(otro&&porEnviar()){call({a:'logout',token:r.token}).catch(function(){});b.disabled=false;$('e').textContent='Este celular tiene registros sin enviar de '+prev.user+'. Para no perderlos, ingresa con ese usuario y con señal, espera a que no quede nada por enviar, cierra sesión y entra con el tuyo. Si no tiene la clave, la oficina puede restablecerla.';return;}
+      if(otro){set(LS.out,[]);set(LS.svc,[]);set(LS.msgs,[]);set(LS.msgU,'');localStorage.removeItem(LS.vistos);localStorage.removeItem(LS.rvistas);}
       set(LS.ses,{token:r.token,user:r.user,role:r.role});set(LS.err,[]);
+      if(window.GPS&&GPS.enviar)GPS.enviar();
       if(window.GPS&&GPS.pedirNotificaciones)GPS.pedirNotificaciones();
       state.view=r.mustChange?'clave':'list';render();if(!r.mustChange)sync();
     }).catch(function(e){b.disabled=false;$('e').textContent=e.net?(navigator.onLine?'No se pudo conectar con el servidor: '+(e.detail||'sin detalle')+'.':'Sin señal. Para ingresar necesitas conexión.'):e.message;});});
@@ -421,7 +427,7 @@ function vAjustes(){
     '<label>Tamaño de letra y botones</label>'+seg('sL',[['m','Normal'],['l','Grande'],['xl','Muy grande']],p.letra||'l')+
     '<label>Tema</label>'+seg('sT',[['auto','Automático'],['light','Claro'],['dark','Oscuro']],p.tema||'auto')+
     '<p class="hint">Automático sigue el modo oscuro del celular.</p></div>'+
-    '<div class="card"><div class="kv"><span>Usuario</span><div>'+esc((ses()||{}).user||'')+'</div><span>Versión</span><div>'+esc(CONFIG.VERSION)+'</div><span>Por enviar</span><div>'+outbox().length+' registro(s)</div></div><button class="btn warn" id="out">Cerrar sesión</button></div>';
+    '<div class="card"><div class="kv"><span>Usuario</span><div>'+esc((ses()||{}).user||'')+'</div><span>Versión</span><div>'+esc(CONFIG.VERSION)+'<span data-upd-auto></span></div><span>Por enviar</span><div>'+outbox().length+' registro(s)</div></div><button class="btn warn" id="out">Cerrar sesión</button></div>';
   $('bk').addEventListener('click',function(){ir('list');});
   function bindSeg(id,k){[].forEach.call($(id).querySelectorAll('button'),function(b){b.addEventListener('click',function(){var q=pref();q[k]=b.getAttribute('data-v');set(LS.pref,q);aplicarPref();render();});});}
   bindSeg('sL','letra');bindSeg('sT','tema');
@@ -616,7 +622,7 @@ function vPreop(){
 
 // ---------- deslizar hacia abajo para actualizar ----------
 (function(){var y0=null,dy=0,ptr=$('ptr');
-  document.addEventListener('touchstart',function(e){if(window.scrollY>0||!ses()||!ses().token||$('nav').hidden||state.view==='mapa'||(e.target.closest&&e.target.closest('#mapa,.modal,.sendbar')))return;y0=e.touches[0].clientY;dy=0;},{passive:true});
+  document.addEventListener('touchstart',function(e){if(window.scrollY>0||!ses()||!ses().token||$('nav').hidden||state.view==='mapa'||(e.target.closest&&e.target.closest('#mapa,.modal,.sendbar,.op-full')))return;y0=e.touches[0].clientY;dy=0;},{passive:true});
   document.addEventListener('touchmove',function(e){if(y0==null)return;dy=e.touches[0].clientY-y0;if(dy>0&&window.scrollY<=0){var h=Math.min(70,dy/2.2);ptr.style.height=h+'px';ptr.firstChild.textContent=h>=55?'↻ Suelta para actualizar':'↓ Desliza para actualizar';}},{passive:true});
   document.addEventListener('touchend',function(){if(y0==null)return;var listo=dy/2.2>=55;y0=null;
     if(!listo){ptr.style.height='0';return;}
@@ -649,9 +655,6 @@ setInterval(function(){if(!document.hidden)sync();else if(Date.now()-(state.ultS
 setInterval(function(){if(state.view==='mensajes'&&!document.hidden&&!state.syncing)sync();},20000);
 // Con el rastreo GPS activo la app sigue viva en segundo plano: cada 4 min busca servicios, rutas y mensajes nuevos.
 window.GPSTick=function(){if(document.hidden&&Date.now()-(state.ultSync||0)>240000)sync();};
-if(!NATIVO&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
-// App de Android: avisa cuando hay un APK más nuevo publicado.
-function vnum(v){return String(v||'0').split('.').map(function(x){return ('000'+(parseInt(x,10)||0)).slice(-3);}).join('.');}
 // Botón atrás de Android: vuelve a la pantalla anterior de la app (igual que "‹ Volver");
 // en las pestañas de abajo vuelve a Inicio y en Inicio pide tocarlo dos veces para salir.
 var ultAtras=0;
@@ -663,16 +666,12 @@ function atras(){
   if(Date.now()-ultAtras<2000){window.Capacitor.nativePromise('App','exitApp',{}).catch(function(){});return;}
   ultAtras=Date.now();toast('Toca atrás otra vez para salir');
 }
-if(NATIVO&&C&&C.isPluginAvailable&&C.isPluginAvailable('App')){try{C.nativeCallback('App','addListener',{eventName:'backButton'},function(){atras();});}catch(e){}}
-// Actualización obligatoria: si hay un APK más nuevo, la app queda bloqueada hasta instalarlo.
-// Lo pendiente sigue guardado y se envía en segundo plano; no se pierde nada.
-function revisarVersion(){if(!NATIVO||!CONFIG.UPDATE_URL||!navigator.onLine)return;
-  fetch(CONFIG.UPDATE_URL+'?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(v){
-    if(!(v&&v.apk&&vnum(v.apk)>vnum(CONFIG.VERSION)))return;
-    var b=$('bloqueo');if(!b){b=document.createElement('div');b.id='bloqueo';b.className='modal bloqueo';document.body.appendChild(b);}
-    b.innerHTML='<div class="mbox"><div class="ti" style="font-size:42px">⬇️</div><h3>Actualiza la app para continuar</h3><p class="hint">Hay una versión nueva ('+esc(v.apk)+'). Tienes la '+esc(CONFIG.VERSION)+'. Lo que tengas pendiente se sigue enviando y no se pierde.</p><a class="btn pri" href="'+esc(v.url)+'" target="_blank" rel="noopener">Descargar e instalar</a><p class="hint">Cuando termine la descarga, abre el archivo y toca <b>Actualizar</b>.</p></div>';b.hidden=false;
-  }).catch(function(){});}
-revisarVersion();setInterval(revisarVersion,1800000);document.addEventListener('visibilitychange',function(){if(!document.hidden)revisarVersion();});
+// Puente con el selector de área (operativa.js): botón atrás y actualizador único.
+window.atrasConductores=atras;
+window.Conductores={
+  estado:function(){var m=$('modal');return {formulario:['nuevo','cambio','preop','clave'].indexOf(state.view)>=0||escribiendo(),modal:!!(m&&!m.hidden),enviando:!!state.syncing};},
+  enviar:function(){return sync();}
+};
 aplicarPref();
 state.view=ses()&&ses().token?'list':'login';render();sync();pushInit();
 })();

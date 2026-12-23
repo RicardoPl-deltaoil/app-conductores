@@ -120,11 +120,12 @@ var GPS={
   activo:function(){return !!watcher;}
 };
 window.GPS=GPS;
-document.addEventListener('DOMContentLoaded',function(){
+function alCargar(){
   if(!nativo)return;
   evaluar();
   setInterval(function(){evaluar();flush(false);consultarPolitica();},60000);
   document.addEventListener('visibilitychange',function(){if(!document.hidden){evaluar();flush(true);}});
   window.addEventListener('online',function(){flush(true);});
-});
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',alCargar);else alCargar();
 })();

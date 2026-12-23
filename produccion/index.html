@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#c4000f">
+<title>Producción · Delta Oil</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'">
+<link rel="stylesheet" href="planta.css">
+</head>
+<body>
+<header id="top" hidden>
+  <div class="fila">
+    <div class="marca" aria-hidden="true">D</div>
+    <div class="titulo"><b>Producción</b><small id="who"></small></div>
+    <button id="btnArea" aria-label="Cambiar de área">⇄ Área</button>
+    <button id="btnSync" aria-label="Actualizar"></button>
+    <button id="btnSalir" aria-label="Salir"></button>
+  </div>
+  <div id="net" role="status" hidden></div>
+</header>
+<main id="app"></main>
+<div id="modal" class="modal" hidden><div role="dialog" aria-modal="true" aria-labelledby="mt" class="mbox" id="mbox"></div></div>
+<div class="toast" role="status" hidden></div>
+<script src="config.js"></script>
+<script src="logica.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
