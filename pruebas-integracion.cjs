@@ -240,7 +240,7 @@ async function arrancar(guardado,nativa,cuentas={},sinRed){
     assert.equal(b.leer('dp_session').user,'beto');assert.deepEqual(b.leer('dp_servicios'),[]);
   });
   await caso('la caché PWA solo borra las propias',async()=>{
-    const h={},borradas=[],abiertas=['despachos-v17','operativa-v17','operativa-v19','otra-app-v1','despachos-portal','workbox-precache'];
+    const h={},borradas=[],abiertas=['despachos-v17','operativa-v17','operativa-v20','otra-app-v1','despachos-portal','workbox-precache'];
     vm.runInNewContext(leer('sw.js'),{self:{addEventListener:(n,f)=>h[n]=f,clients:{claim:async()=>{}}},URL,
       caches:{keys:async()=>abiertas,delete:async k=>borradas.push(k)}});
     let listo;h.activate({waitUntil:p=>listo=p});await listo;

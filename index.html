@@ -137,8 +137,9 @@ html[data-area=produccion] body>:not(.op-full):not(#opAviso):not(#bloqueo):not(.
 .op-full{position:fixed;inset:0;z-index:60}
 #ingreso{background:#f3f5f8;color:#162538;overflow:auto;padding:calc(4vh + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom))}
 #ingreso .op-caja{max-width:435px;margin:0 auto;border-radius:24px;overflow:hidden;background:#fff;box-shadow:0 8px 35px #10294413}
-#ingreso .op-hero{background:linear-gradient(116deg,#ac0013,#e30613);color:#fff;padding:30px 22px 24px;border-bottom:4px solid #ffe70b}
+#ingreso .op-hero{position:relative;overflow:hidden;min-height:172px;display:flex;flex-direction:column;justify-content:flex-end;background:linear-gradient(116deg,#ac0013,#e30613);color:#fff;padding:30px 22px 24px;border-bottom:4px solid #ffe70b}
 #ingreso h1{font-size:29px;margin:0;line-height:1.2}#ingreso .op-hero p{margin:4px 0 0;font-size:13px}
+#ingreso .op-hero>svg{position:absolute;right:-12px;bottom:13px;width:42%;max-width:172px}
 #ingreso form{padding:24px 22px 26px}#ingreso h2{margin:0;font-size:18px}#ingreso .hint{color:#52647a}
 #ingreso label{color:#162538;font-size:13px;margin:15px 0 6px}#ingreso input{background:#fff;color:#162538;border-color:#cfd7e1}
 #ingreso .op-clave{position:relative}#ingreso .op-clave input{padding-right:84px}
@@ -170,7 +171,19 @@ html[data-area=produccion] body>:not(.op-full):not(#opAviso):not(#bloqueo):not(.
 </nav>
 <div id="ingreso" class="op-full" hidden>
  <div class="op-caja">
-  <div class="op-hero"><h1>Delta Oil</h1><p>Plataforma Operativa</p></div>
+  <div class="op-hero"><h1>Delta Oil</h1><p>Plataforma Operativa</p>
+   <svg viewBox="0 0 180 144" fill="none" aria-hidden="true">
+    <defs>
+      <g id="garrafa" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round">
+        <path d="M10 11V4h14v7m-16 0h18c0 11 16 10 16 25v34H2V36c0-8 6-16 6-25Z"/>
+        <path d="M12 19h10l12 11H10Z"/><path d="M8 40h28v23H8z" stroke="none" fill="currentColor" opacity=".2"/>
+        <path d="M22 43s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11" fill="currentColor"/>
+      </g>
+    </defs>
+    <g stroke="#fff" opacity=".48" stroke-width="2"><path d="M32 0v11h23v13h14V11h24V0M62 24v9m43-33v11h22v13h14V11h24V0m-31 24v9M0 120h180M0 139h180"/><path d="M6 129h172" stroke-width="7" stroke-dasharray="1 14" stroke-linecap="round"/></g>
+    <use href="#garrafa" x="43" y="45" color="#ffed00"/><use href="#garrafa" x="115" y="45" color="#fff"/>
+  </svg>
+  </div>
   <form id="opF"><h2>Iniciar sesión</h2><p class="hint">Usa tu cuenta de la Plataforma Operativa.</p>
    <label for="opU">Usuario</label><input id="opU" autocomplete="username" autocapitalize="none" spellcheck="false" required>
    <label for="opP">Contraseña</label><div class="op-clave"><input id="opP" type="password" autocomplete="current-password" required><button type="button" id="opVer">Ver</button></div>
