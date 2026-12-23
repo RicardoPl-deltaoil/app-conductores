@@ -66,7 +66,7 @@ function call(body){
 }
 function rpc(fn,args){var s=ses();return call({a:'rpc',token:s&&s.token,fn:fn,args:args||[]}).catch(handleAuth);}
 function handleAuth(e){
-  if(/SESION_EXPIRADA/.test(e.message)){var s=ses();if(s){s.token=null;set(LS.ses,s);}state.view='login';render();toast('Tu sesión venció. Ingresa de nuevo; lo pendiente no se pierde.');}
+  if(/SESION_EXPIRADA/.test(e.message)){var s=ses();if(s){s.token=null;set(LS.ses,s);}state.view='login';render();toast('Tu sesión venció. Ingresa de nuevo; lo pendiente no se pierde.');if(window.Operativa)Operativa.cerrarSesion('conductores');}
   else if(/CAMBIO_CONTRASENA/.test(e.message)){state.view='clave';render();}
   throw e;
 }
@@ -257,20 +257,23 @@ function coincide(s){var q=norm(state.q).trim();if(!q)return true;return norm([s
 function pasaFiltro(s){var f=state.filtro;if(f==='pend')return !fin(s)&&s.estado!=='NOVEDAD';if(f==='nov')return s.estado==='NOVEDAD';if(f==='listos')return fin(s);if(f==='ENTREGA'||f==='RECOGIDA')return s.tipo===f;return true;}
 
 // ---------- pantallas ----------
-function vLogin(){
-  var s=ses(),n=porEnviar();
-  app.innerHTML='<div class="card"><h2>Ingresar</h2><form id="f"><label for="u">Usuario</label><input id="u" autocomplete="username" autocapitalize="none" required value="'+esc(s&&s.user||'')+'"><label for="p">Contraseña</label><input id="p" type="password" autocomplete="current-password" required><button class="btn pri" id="b">Ingresar</button><div class="err" id="e"></div></form>'+(n?'<p class="hint">Hay '+n+' registro(s) sin enviar'+(s&&s.user?' de '+esc(s.user):'')+' guardados en el celular. Se envían cuando ingrese ese usuario.</p>':'')+'</div><p class="hint" style="text-align:center">Usa el mismo usuario de la Plataforma Operativa.<br><small>Versión '+esc(window.CONFIG&&CONFIG.VERSION||'')+'<span data-upd-auto></span></small></p>';
-  $('f').addEventListener('submit',function(ev){ev.preventDefault();var b=$('b');b.disabled=true;$('e').textContent='';
-    call({a:'login',usuario:$('u').value.trim(),contrasena:$('p').value}).then(function(r){
-      var prev=ses(),otro=!!(prev&&prev.user&&String(prev.user).toLowerCase()!==String(r.user).toLowerCase());
-      // La bandeja se envía con la sesión activa: otro usuario no puede entrar mientras haya pendientes.
-      if(otro&&porEnviar()){call({a:'logout',token:r.token}).catch(function(){});b.disabled=false;$('e').textContent='Este celular tiene registros sin enviar de '+prev.user+'. Para no perderlos, ingresa con ese usuario y con señal, espera a que no quede nada por enviar, cierra sesión y entra con el tuyo. Si no tiene la clave, la oficina puede restablecerla.';return;}
-      if(otro){set(LS.out,[]);set(LS.svc,[]);set(LS.msgs,[]);set(LS.msgU,'');localStorage.removeItem(LS.vistos);localStorage.removeItem(LS.rvistas);}
-      set(LS.ses,{token:r.token,user:r.user,role:r.role});set(LS.err,[]);
-      if(window.GPS&&GPS.enviar)GPS.enviar();
-      if(window.GPS&&GPS.pedirNotificaciones)GPS.pedirNotificaciones();
-      state.view=r.mustChange?'clave':'list';render();if(!r.mustChange)sync();
-    }).catch(function(e){b.disabled=false;$('e').textContent=e.net?(navigator.onLine?'No se pudo conectar con el servidor: '+(e.detail||'sin detalle')+'.':'Sin señal. Para ingresar necesitas conexión.'):e.message;});});
+function vLogin(){app.innerHTML='';if(window.Operativa)Operativa.sinSesion('conductores');}
+// Lo llama el ingreso único. acepta(r) descarta cuentas que pertenecen a otra área.
+function ingresar(usuario,contrasena,acepta,admin){
+  return call({a:'login',usuario:usuario,contrasena:contrasena}).then(function(r){
+    function rechazar(mensaje,marca){call({a:'logout',token:r.token}).catch(function(){});var x=new Error(mensaje);x[marca]=true;throw x;}
+    if(acepta&&!acepta(r))rechazar('La cuenta es de otra área.','otraArea');
+    var prev=ses(),otro=!!(prev&&prev.user&&String(prev.user).toLowerCase()!==String(r.user).toLowerCase());
+    // La bandeja se envía con la sesión activa: otro usuario no puede entrar mientras haya pendientes.
+    if(otro&&porEnviar())rechazar('Este celular tiene registros sin enviar de '+prev.user+'. Para no perderlos, ingresa con ese usuario y con señal, espera a que no quede nada por enviar, cierra sesión y entra con el tuyo. Si no tiene la clave, la oficina puede restablecerla.','bloqueo');
+    if(otro){set(LS.out,[]);set(LS.svc,[]);set(LS.msgs,[]);set(LS.msgU,'');localStorage.removeItem(LS.vistos);localStorage.removeItem(LS.rvistas);}
+    var esAdmin=!!admin||/^admin/i.test(r.role||'');
+    set(LS.ses,{token:r.token,user:r.user,role:r.role,admin:esAdmin});set(LS.err,[]);
+    if(window.GPS&&GPS.enviar)GPS.enviar();
+    if(!esAdmin&&window.GPS&&GPS.pedirNotificaciones)GPS.pedirNotificaciones();
+    state.view=r.mustChange?'clave':'list';render();if(!r.mustChange)sync();
+    return r.role;
+  });
 }
 function vClave(){
   app.innerHTML='<div class="card"><h2>Crea tu contraseña</h2><p class="hint">Es tu primer ingreso o te restablecieron la clave. Elige una nueva (mínimo 8 caracteres, con letras y números).</p><form id="f"><label>Contraseña actual (la temporal)</label><input id="a" type="password" required autocomplete="current-password"><label>Nueva contraseña</label><input id="n" type="password" required autocomplete="new-password"><label>Repite la nueva</label><input id="n2" type="password" required autocomplete="new-password"><button class="btn pri" id="b">Guardar</button><div class="err" id="e"></div></form></div>';
@@ -431,8 +434,9 @@ function vAjustes(){
   $('bk').addEventListener('click',function(){ir('list');});
   function bindSeg(id,k){[].forEach.call($(id).querySelectorAll('button'),function(b){b.addEventListener('click',function(){var q=pref();q[k]=b.getAttribute('data-v');set(LS.pref,q);aplicarPref();render();});});}
   bindSeg('sL','letra');bindSeg('sT','tema');
-  $('out').addEventListener('click',function(){var n=outbox().length;if(n&&!confirm('Tienes '+n+' registro(s) sin enviar. Si sales, se enviarán cuando vuelvas a ingresar con este usuario. ¿Salir?'))return;if(window.GPS)GPS.terminar();var s=ses();if(s&&s.token)call({a:'logout',token:s.token}).catch(function(){});set(LS.ses,{user:s&&s.user,token:null});state.view='login';render();});
+  $('out').addEventListener('click',function(){var n=outbox().length;if(n&&!confirm('Tienes '+n+' registro(s) sin enviar. Si sales, se enviarán cuando vuelvas a ingresar con este usuario. ¿Salir?'))return;cerrarSesion();if(window.Operativa)Operativa.cerrarSesion('conductores');});
 }
+function cerrarSesion(){if(window.GPS)GPS.terminar();var s=ses();if(s&&s.token)call({a:'logout',token:s.token}).catch(function(){});set(LS.ses,{user:s&&s.user,token:null});state.view='login';render();}
 // ---------- históricos ----------
 function vHistorial(){
   var loc=services().filter(fin),cache=get('dp_hist',null),datos=cache&&cache.list||loc,nota='';
@@ -669,6 +673,8 @@ function atras(){
 // Puente con el selector de área (operativa.js): botón atrás y actualizador único.
 window.atrasConductores=atras;
 window.Conductores={
+  ingresar:ingresar,
+  cerrar:cerrarSesion,
   estado:function(){var m=$('modal');return {formulario:['nuevo','cambio','preop','clave'].indexOf(state.view)>=0||escribiendo(),modal:!!(m&&!m.hidden),enviando:!!state.syncing};},
   enviar:function(){return sync();}
 };

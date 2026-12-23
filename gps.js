@@ -87,7 +87,7 @@ function consultarPolitica(){
 }
 function evaluar(){
   if(!nativo)return;var s=ses();
-  if(!s||!s.token){if(watcher)parar();return;}
+  if(!s||!s.token||s.admin||/^admin/i.test(s.role||'')){if(watcher)parar();return;}
   if(debe(get(K.pol,null))){if(!watcher)arrancar();}else if(watcher)parar();
 }
 // Solo responder durante el rastreo autorizado y con una lectura nueva.

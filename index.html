@@ -128,18 +128,22 @@ html[data-size=l] #mapa{zoom:.892857}html[data-size=xl] #mapa{zoom:.8}
 .opt{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.opt:last-child{border:0}
 .opt .seg{flex:none;min-width:200px}
 [hidden]{display:none!important}
-/* Selector de área y contenedor de Producción. El zoom de letra es solo de Conductores. */
-html[data-area=selector],html[data-area=produccion]{zoom:1}
-html[data-area=selector] body,html[data-area=produccion] body{overflow:hidden}
+/* Ingreso único y contenedor de Producción. El zoom de letra es solo de Conductores. */
+html[data-area=ingreso],html[data-area=produccion]{zoom:1}
+html[data-area=ingreso] body,html[data-area=produccion] body{overflow:hidden}
 /* Lo de Conductores (también lo que agrega después) no se ve, no se toca y no recibe foco. Los avisos sí. */
-html[data-area=selector] body>:not(.op-full):not(#opAviso):not(#bloqueo):not(.toast),
+html[data-area=ingreso] body>:not(.op-full):not(#opAviso):not(#bloqueo):not(.toast),
 html[data-area=produccion] body>:not(.op-full):not(#opAviso):not(#bloqueo):not(.toast){visibility:hidden!important}
 .op-full{position:fixed;inset:0;z-index:60}
-#selector{background:var(--bg);overflow:auto;padding:calc(28px + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom))}
-#selector .op-caja{max-width:440px;margin:0 auto}
-#selector h1{font-size:24px;margin:0 0 4px}
-#selector .tile{margin-top:14px;cursor:pointer}
-#selector .tile em{display:inline-block;margin-top:6px;font-style:normal;font-size:12px;font-weight:700;color:var(--warn)}
+#ingreso{background:#f3f5f8;color:#162538;overflow:auto;padding:calc(4vh + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom))}
+#ingreso .op-caja{max-width:435px;margin:0 auto;border-radius:24px;overflow:hidden;background:#fff;box-shadow:0 8px 35px #10294413}
+#ingreso .op-hero{background:linear-gradient(116deg,#ac0013,#e30613);color:#fff;padding:30px 22px 24px;border-bottom:4px solid #ffe70b}
+#ingreso h1{font-size:29px;margin:0;line-height:1.2}#ingreso .op-hero p{margin:4px 0 0;font-size:13px}
+#ingreso form{padding:24px 22px 26px}#ingreso h2{margin:0;font-size:18px}#ingreso .hint{color:#52647a}
+#ingreso label{color:#162538;font-size:13px;margin:15px 0 6px}#ingreso input{background:#fff;color:#162538;border-color:#cfd7e1}
+#ingreso .op-clave{position:relative}#ingreso .op-clave input{padding-right:84px}
+#ingreso .op-clave button{position:absolute;right:4px;top:0;bottom:0;border:0;background:none;color:#52647a;font-weight:650;padding:0 10px}
+#ingreso .op-pie{text-align:center;color:#52647a;font-size:12px;margin:18px 0}
 #areaProduccion{background:#fff;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
 #areaProduccion:before{content:'';position:absolute;left:0;right:0;top:0;height:env(safe-area-inset-top);background:#c4000f}
 #areaProduccion iframe{display:block;width:100%;height:100%;border:0}
@@ -147,13 +151,11 @@ html[data-area=produccion] body>:not(.op-full):not(#opAviso):not(#bloqueo):not(.
 .modal.bloqueo{z-index:80}
 #opAviso{z-index:90}
 .mbox.upd .btn{text-align:center;text-decoration:none}
-/* Espacio para el título junto al botón de área. */
-header .logo{display:none}
 .osm-oscuro{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}
 </style>
 </head>
 <body class="sinnav">
-<header><div class="logo">D</div><h1>Despachos<small id="who">Delta Oil</small></h1><button id="btnArea" aria-label="Cambiar de área">Área</button><button id="btnSync" hidden>Sincronizar</button><button id="btnAjustes" class="ico" hidden aria-label="Ajustes">⚙️</button></header>
+<header><h1>Despachos<small id="who">Delta Oil</small></h1><button id="btnArea" class="ico" title="Ir a Producción" aria-label="Ir a Producción" hidden>⇄</button><button id="btnSync" hidden>Sincronizar</button><button id="btnAjustes" class="ico" hidden aria-label="Ajustes">⚙️</button></header>
 <div id="estado" hidden><i></i><span id="estadoTxt">En línea</span><b id="estadoPend"></b></div>
 <div id="net"></div>
 <div id="ptr"><span>↓ Desliza para actualizar</span></div>
@@ -166,12 +168,18 @@ header .logo{display:none}
  <button data-v="mensajes"><span>💬</span>Mensajes<em id="msgN" hidden></em></button>
  <button data-v="historial"><span>🗂️</span>Historial</button>
 </nav>
-<div id="selector" class="op-full" hidden><div class="op-caja">
- <h1>Delta Oil Operativa</h1><p class="hint">¿En qué área vas a trabajar?</p>
- <button type="button" class="tile" id="opConductores"><span class="ti">🚚</span><span><b>Despachos · Conductores</b><small>Rutas, entregas, recogidas y preoperacional</small><em id="opPendC" hidden></em></span><i>›</i></button>
- <button type="button" class="tile" id="opProduccion"><span class="ti">🏭</span><span><b>Producción</b><small>Órdenes de envasado, almacén, calidad y Bodega 21</small><em id="opPendP" hidden></em></span><i>›</i></button>
- <p class="hint">Cada área usa su propio ingreso. Versión <span id="opVersion"></span><span data-upd-auto></span></p>
-</div></div>
+<div id="ingreso" class="op-full" hidden>
+ <div class="op-caja">
+  <div class="op-hero"><h1>Delta Oil</h1><p>Plataforma Operativa</p></div>
+  <form id="opF"><h2>Iniciar sesión</h2><p class="hint">Usa tu cuenta de la Plataforma Operativa.</p>
+   <label for="opU">Usuario</label><input id="opU" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+   <label for="opP">Contraseña</label><div class="op-clave"><input id="opP" type="password" autocomplete="current-password" required><button type="button" id="opVer">Ver</button></div>
+   <div class="err" id="opE" role="alert"></div><button class="btn pri" id="opB">Ingresar</button>
+   <p class="hint" id="opPend" hidden></p>
+  </form>
+ </div>
+ <p class="op-pie">Delta Oil · Versión <span id="opVersion"></span><span data-upd-auto></span></p>
+</div>
 <div id="areaProduccion" class="op-full" hidden></div>
 <div id="opAviso" role="status" hidden></div>
 <script src="config.js"></script>

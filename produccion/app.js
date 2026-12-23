@@ -38,7 +38,9 @@ function salir(mensaje){
   localStorage.removeItem(LS.datos);
   iniciar(null);
   cerrarModal();render();
-  if(mensaje)toast(mensaje);
+  // Una cuenta, una sesión: al salir aquí se cierra también la otra área.
+  if(window.parent!==window&&window.parent.Operativa)window.parent.Operativa.cerrarSesion('produccion');
+  if(mensaje){toast(mensaje);if(window.parent!==window&&window.parent.Operativa)window.parent.Operativa.aviso(mensaje);}
   return s;
 }
 function cls(x){return String(x||'').replace(/[^a-zA-Z _]/g,'').replace(/\s+/g,'_');}
@@ -207,47 +209,20 @@ function ir(tab,codigo){
   if($('pedidos'))sync();
 }
 function vLogin(){
-  app.innerHTML=`<div class="login">
-    <div class="hero">
-      <div class="brand"><div class="marca" aria-hidden="true">D</div> Delta Oil</div>
-      <h1>Producción</h1><p>Planta de envasado</p>
-      <svg viewBox="0 0 180 144" fill="none" aria-hidden="true">
-        <defs>
-          <g id="garrafa" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round">
-            <path d="M10 11V4h14v7m-16 0h18c0 11 16 10 16 25v34H2V36c0-8 6-16 6-25Z"/>
-            <path d="M12 19h10l12 11H10Z"/><path d="M8 40h28v23H8z" stroke="none" fill="currentColor" opacity=".2"/>
-            <path d="M22 43s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11" fill="currentColor"/>
-          </g>
-        </defs>
-        <g stroke="#fff" opacity=".48" stroke-width="2"><path d="M32 0v11h23v13h14V11h24V0M62 24v9m43-33v11h22v13h14V11h24V0m-31 24v9M0 120h180M0 139h180"/><path d="M6 129h172" stroke-width="7" stroke-dasharray="1 14" stroke-linecap="round"/></g>
-        <use href="#garrafa" x="43" y="45" color="#ffed00"/><use href="#garrafa" x="115" y="45" color="#fff"/>
-      </svg>
-    </div>
-    <form id="f"><h2>Iniciar sesión</h2><p class="hint">Usa tu cuenta de la Plataforma Operativa.</p>
-      <label for="u">Usuario</label><input id="u" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-      <label for="p">Contraseña</label><div class="pw"><input type="password" id="p" autocomplete="current-password" required>
-      <button id="ver" aria-label="Mostrar contraseña" type="button">${icon('ojo')}</button></div>
-      <div class="err" id="e" role="alert"></div><button id="b" class="btn pri full">Ingresar</button>
-    </form></div><div class="foot">Delta Oil · Versión ${esc(CONFIG.VERSION)}<br><button type="button" class="text" id="areaLogin">⇄ Cambiar de área</button></div>`;
-  $('areaLogin').onclick=cambiarArea;
-  $('ver').onclick=()=>{
-    const p=$('p');p.type=p.type==='password'?'text':'password';
-    $('ver').setAttribute('aria-label',p.type==='password'?'Mostrar contraseña':'Ocultar contraseña');
-  };
-  $('f').onsubmit=async ev=>{
-    ev.preventDefault();
-    const b=$('b');b.disabled=true;b.textContent='Ingresando…';$('e').textContent='';
-    try{
-      const r=await call({a:'login',usuario:$('u').value.trim(),contrasena:$('p').value});
-      if(!r?.token||!L.pestanas(r.role).length)throw new Error('Tu cuenta no tiene acceso a Producción.');
-      migrar(r);
-      iniciar({user:r.user,token:r.token,role:r.role,mustChange:!!r.mustChange});
-      set(LS.ses,ses());render();sync();
-    }catch(e){
-      b.disabled=false;b.textContent='Ingresar';
-      $('e').textContent=e.net?'No se pudo conectar al portal. Intenta de nuevo.':e.message;
-    }
-  };
+  app.innerHTML='';
+  if(window.parent!==window&&window.parent.Operativa)window.parent.Operativa.sinSesion('produccion');
+}
+// Lo llama el ingreso único; valida contra la API de Producción.
+async function ingresar(usuario,contrasena){
+  const r=await call({a:'login',usuario,contrasena});
+  if(!r?.token||!L.pestanas(r.role).length){
+    if(r?.token)call({a:'logout',token:r.token}).catch(()=>{});
+    throw Object.assign(new Error('Tu cuenta no tiene acceso a Producción.'),{otraArea:true});
+  }
+  migrar(r);
+  iniciar({user:r.user,token:r.token,role:r.role,mustChange:!!r.mustChange});
+  set(LS.ses,ses());render();sync();
+  return r.role;
 }
 function vClave(){
   app.innerHTML='<div class="card"><h2>Crea tu contraseña</h2><p class="hint">Primer ingreso o clave restablecida. Mínimo 8 caracteres, con letras y números.</p><form id="f"><label for="a">Contraseña temporal</label><input id="a" type="password" required><label for="n">Nueva contraseña</label><input id="n" type="password" required autocomplete="new-password"><label for="n2">Repite la nueva</label><input id="n2" type="password" required autocomplete="new-password"><button class="btn pri full" id="b" style="margin-top:14px">Guardar</button><div class="err" id="e"></div></form></div>';
@@ -600,15 +575,19 @@ function relojes(){
   });
 }
 setInterval(relojes,15000);
-// Puente con Delta Oil Operativa (operativa.js de la raíz): área, botón atrás y actualizador único.
-function cambiarArea(){if(window.parent!==window&&window.parent.Operativa)window.parent.Operativa.mostrar('selector');}
+// Puente con Delta Oil Operativa (operativa.js de la raíz): ingreso, botón atrás y actualizador único.
 function enviarPendientes(){
   return new Promise(res=>{
     sync(true);let n=0;
     const t=setInterval(()=>{if(!cola.length||!navigator.onLine||++n>16){clearInterval(t);res();}},500);
   });
 }
+$('btnArea').onclick=()=>window.parent.Operativa.mostrar('conductores');
 window.Modulo={
+  ingresar,
+  cerrar:()=>{const s=salir();if(s?.token)call({a:'logout',token:s.token}).catch(()=>{});},
+  // Solo las cuentas con las dos áreas abiertas ven el botón para cambiar.
+  ponerArea:doble=>{$('btnArea').hidden=!doble;},
   estado:()=>{
     const a=document.activeElement;
     return {formulario:!!(st.sucia||st.tab==='nueva'||(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))),modal:!$('modal').hidden,enviando:!!st.sync};
@@ -621,7 +600,6 @@ window.Modulo={
     return false;
   }
 };
-$('btnArea').onclick=cambiarArea;
 
 const previa=get(LS.ses,null);
 migrar(previa);iniciar(previa?.token?previa:null);

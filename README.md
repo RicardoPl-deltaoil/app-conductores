@@ -2,7 +2,7 @@
 
 Desde la 2.0.0 la app de Despachos incluye Producción. Mismo paquete (`co.deltaoil.despachos`), firma y canal.
 
-- `operativa.js`: selector de área, carga diferida y botón atrás.
+- `operativa.js`: ingreso único (la cuenta decide el área), carga diferida y botón atrás.
 - `app.js` + `gps.js`: Despachos (claves `dp_*`, su propia API). El GPS solo existe aquí.
 - `produccion/`: cliente de Producción 0.6.2 en un marco aparte (claves `pr_*`, su propia API).
 - `actualizador.js` + `ActualizadorPlugin.java`: actualizador único, con descarga verificada.
