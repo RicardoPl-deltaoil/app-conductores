@@ -86,6 +86,7 @@ main{padding:20px 15px calc(var(--bottom) + 18px)}
 .En_proceso,.Listo,.Cerrada{--tone:#067458;--tint:#e2f6ee}
 .Pausada,.Por_aprobar,.pend{--tone:#915400;--tint:#fff0ca}
 .En_calidad{--tone:#6847a3;--tint:#f0ebff}
+.Por_O2{--tone:#8a3b12;--tint:#ffe9dc}
 .Anulada{--tone:#ac1026;--tint:#ffeaee}
 .tag{color:var(--tone,#435469);background:var(--tint,#edf1f6);font-size:12px;border-radius:20px;font-weight:700;padding:5px 10px;gap:6px;display:inline-flex}
 .tag .dot{background:currentColor}

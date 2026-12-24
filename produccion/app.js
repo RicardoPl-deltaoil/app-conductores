@@ -43,7 +43,7 @@ function salir(mensaje){
   if(mensaje){toast(mensaje);if(window.parent!==window&&window.parent.Operativa)window.parent.Operativa.aviso(mensaje);}
   return s;
 }
-function cls(x){return String(x||'').replace(/[^a-zA-Z _]/g,'').replace(/\s+/g,'_');}
+function cls(x){return String(x||'').replace(/[^a-zA-Z0-9 _]/g,'').replace(/\s+/g,'_');}
 function cuando(iso){var d=new Date(iso);return isNaN(d)?'':d.toLocaleString('es-CO',{timeZone:'America/Bogota',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});}
 function num(n){return n==null||n===''?'—':Number(n).toLocaleString('es-CO',{maximumFractionDigits:2});}
 
@@ -237,7 +237,7 @@ function vLista(actualizar=false){
   const s=ses(),d=datos(),lista=L.filtrar(s.role,st.tab,d.ordenes);
   const titulo=L.pestanas(s.role).find(t=>t[0]===st.tab)[1];
   const campo=s.role==='almacenista'?'material':'estado';
-  const grupos=campo==='material'?['Pendiente','Por aprobar','Listo']:['Programada','En proceso','Pausada','En calidad','Cerrada','Anulada'];
+  const grupos=campo==='material'?['Pendiente','Por aprobar','Listo']:['Programada','En proceso','Pausada','En calidad','Por O2','Cerrada','Anulada'];
   const opciones=[''].concat(grupos.filter(g=>lista.some(o=>o[campo]===g)));
   if(!opciones.includes(st.filtro))st.filtro='';
   const ops=new Map((d.operarios||[]).map(a=>[a[0],a[1]]));
@@ -284,7 +284,7 @@ function tablaEmpaque(o,editable){
 }
 function tarjeta(o,s,pend,nombre,abierta){
   const acc=pend?[]:L.acciones(s.role,s.user,o),alm=s.role==='almacenista';
-  const tarea=L.esJefe(s.role)&&acc[0]!=='aceptar_material'?null:acc.shift();
+  const tarea=L.esJefe(s.role)&&!['aceptar_material','cerrar_o2'].includes(acc[0])?null:acc.shift();
   const boton=(a,p)=>'<button class="btn'+(p?' pri':'')+'" data-id="'+esc(o.id)+'" data-acc="'+a+'">'+esc(L.NOMBRE_ACCION[a])+'</button>';
   const fecha=String(o.fechaProgramada||'').replace(/^(\d{2})(\d{2})-(\d{2})-(\d{2})$/,'$4/$3/$2');
   const tiempo=L.transcurrido(o,Date.now());
@@ -300,6 +300,8 @@ function tarjeta(o,s,pend,nombre,abierta){
   if(o.devolucion&&o.material==='Pendiente')h+='<p class="alert">Devuelta por '+esc(o.devolucion.por)+' · '+esc(o.devolucion.motivo)+'</p>';
   if(o.notaCierre)h+='<div class="meta">Cierre · '+esc(o.notaCierre)+'</div>';
   if(o.motivoRechazo)h+='<div class="meta">Rechazo · '+esc(o.motivoRechazo)+'</div>';
+  if(o.estado==='Por O2')h+='<p class="alert">Falta la O2 de SIIGO. El jefe o el supervisor revisa y cierra la orden.</p>';
+  if(o.o2)h+='<div class="meta">O2 · <b>'+esc(o.o2)+'</b> · '+esc((o.o2Registro||{}).por)+'</div>';
   if(alm)h+=tablaEmpaque(o,false);
   h+='<div class="bottom"><small>Empaque</small>'+tag(o.material)+'</div>';
   if(pend)h+='<p class="alert">'+esc(L.NOMBRE_ACCION[pend]||'Nueva orden')+' · Por enviar</p>';
@@ -335,6 +337,7 @@ function abrirAccion(id,acc){
   if(acc==='reasignar')c='<label>Operarios</label>'+checksOperarios(o.operarios)+'<label>Celular de envasado (opcional)</label>'+env.map(function(u){return '<label class="check"><input type="checkbox" name="env" value="'+esc(u)+'"'+((o.asignados||[]).indexOf(u)>=0?' checked':'')+'>'+esc(u)+'</label>';}).join('');
   if(acc==='cerrar')c='<label for="hechas">Cantidad real envasada (meta '+num(o.plan)+')</label><input id="hechas" type="number" min="0" step="1" inputmode="numeric" required><label for="lote">Lote / fecha FP</label><input id="lote" maxlength="80" value="'+esc(o.lote||'')+'"><label for="nota">Nota (obligatoria si queda incompleta)</label><textarea id="nota" maxlength="300"></textarea>';
   if(acc==='dictamen')c='<p>Envasadas: <b>'+num(o.hechas)+'</b> de '+num(o.plan)+(o.notaCierre?'<br><span class="hint">'+esc(o.notaCierre)+'</span>':'')+'</p><label for="apr">Unidades aprobadas</label><input id="apr" type="number" min="0" max="'+o.hechas+'" step="1" inputmode="numeric" required value="'+o.hechas+'"><p id="rech" class="hint">Rechazadas: 0</p><label for="mot">Motivo del rechazo</label><input id="mot" maxlength="300">';
+  if(acc==='cerrar_o2')c='<p class="hint">Revisa lo que registró calidad'+(o.dictamen?' · '+esc(o.dictamen.por)+' · '+esc(cuando(o.dictamen.en)):'')+'</p><p>Meta <b>'+num(o.plan)+'</b> · Envasadas <b>'+num(o.hechas)+'</b><br>Aprobadas <b>'+num(o.aprobadas)+'</b> · Rechazadas <b>'+num(o.rechazadas)+'</b>'+(o.motivoRechazo?'<br>Motivo del rechazo: '+esc(o.motivoRechazo):'')+(o.notaCierre?'<br>Nota de envasado: '+esc(o.notaCierre):'')+'</p><label for="o2">O2 / número de orden subida a SIIGO</label><input id="o2" maxlength="40" autocomplete="off" required>';
   if(acc==='enviar_aprobacion')c='<p class="hint">Confirma lo que entregas para cada material.</p>'+tablaEmpaque(o,true)+'<label for="nota">Nota (opcional)</label><input id="nota" maxlength="300">';
   if(acc==='aceptar_material'&&o.alistado)c='<p class="hint">Alistado por '+esc(o.alistado.por)+' · '+esc(cuando(o.alistado.en))+(o.alistado.nota?'<br>'+esc(o.alistado.nota):'')+'</p>'+tablaEmpaque(o,false);
   $('mbox').innerHTML='<h2 id="mt">'+esc(L.NOMBRE_ACCION[acc])+'</h2><p class="hint">'+esc(o.numero)+' · '+esc(o.producto)+'</p><form id="fa">'+c+'<div class="err" id="ea"></div><div class="acciones"><button class="btn pri">Confirmar</button><button type="button" class="btn" id="cx">Cancelar</button></div></form>';
@@ -349,6 +352,7 @@ function abrirAccion(id,acc){
       if(acc==='reasignar'){p.operarios=marcados($('fa'),'op');p.asignados=marcados($('fa'),'env');if(!p.operarios.length&&!p.asignados.length)throw new Error('Elige operarios o un celular de envasado.');}
       if(acc==='cerrar'){p.hechas=Number(v('hechas'));p.nota=v('nota');p.lote=v('lote');if(p.hechas<o.plan&&!p.nota)throw new Error('Escribe por qué queda incompleta.');}
       if(acc==='dictamen'){p.aprobadas=Number(v('apr'));p.motivo=v('mot');if(p.aprobadas>o.hechas)throw new Error('No puede superar lo envasado.');if(p.aprobadas<o.hechas&&!p.motivo)throw new Error('Escribe el motivo del rechazo.');}
+      if(acc==='cerrar_o2'){p.o2=v('o2');if(!p.o2)throw new Error('Escribe la O2 para cerrar la orden.');}
       if(acc==='enviar_aprobacion'){p.nota=v('nota');p.items=(o.empaque||[]).map(function(m,i){var x=$('fa').querySelector('[data-ent="'+i+'"]');return {codigo:m.codigo,entregado:Math.max(0,Math.floor(Number(x&&x.value)||0))};});}
     }catch(e){$('ea').textContent=e.message;return;}
     const actual=datos().ordenes.find(x=>x.id===o.id);

@@ -27,6 +27,15 @@ t('cada módulo conserva su API',()=>{
   assert.deepEqual(leer('operativa.js').match(/ROLES_PRODUCCION=\{([^}]*)\}/)[1].match(/\w+(?=:)/g),roles);
 });
 
+t('la orden solo se cierra con la O2: jefe o supervisor',()=>{
+  const module={exports:{}};vm.runInNewContext(leer('produccion/logica.js'),{module});const P=module.exports;
+  const o={id:'1',estado:'Por O2',material:'Listo',asignados:[]},ver=x=>JSON.stringify(x);
+  for(const r of ['jefe_produccion','supervisor'])assert.equal(ver(P.acciones(r,'u',o)),'["cerrar_o2"]');
+  for(const r of ['calidad','envasado','almacenista'])assert.equal(P.acciones(r,'u',o).length,0);
+  assert.equal(P.filtrar('supervisor','ordenes',[o]).length,1);
+  assert.equal(P.filtrar('calidad','cerradas',[o]).length,1);
+});
+
 // ---------- empaquetado y caché ----------
 const lista=(texto,re)=>texto.match(re)[1].split(',').map(x=>x.trim().slice(1,-1));
 const www=lista(leer('scripts/www.js'),/\[('index\.html'[^\]]*)\]/),sw=lista(leer('sw.js'),/var FILES=\[([^\]]*)\]/);
