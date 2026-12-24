@@ -5,7 +5,7 @@ var ROLES={jefe_produccion:'Jefe de producción',supervisor:'Supervisor',almacen
 var JEFES={jefe_produccion:1,supervisor:1,admin:1,control:1};
 var ACTIVAS={'Programada':1,'En proceso':1,'Pausada':1};
 var MOTIVOS_PAUSA=['Cambio de tarea programación','Descanso Programado','Capacitacion/bienestar','Ajuste de parametros envasadora','Falta de material','Falla de máquina','Otro'];
-var NOMBRE_ACCION={enviar_aprobacion:'Enviar a aprobación',aceptar_material:'Aceptar empaque',devolver_material:'Devolver a almacén',programar_pausa:'Programar pausa',reasignar:'Reasignar',anular:'Anular',iniciar:'Iniciar',pausar:'Reportar pausa',reanudar:'Reanudar',cerrar:'Cerrar y enviar a calidad',dictamen:'Registrar dictamen'};
+var NOMBRE_ACCION={enviar_aprobacion:'Enviar a aprobación',aceptar_material:'Aceptar empaque',devolver_material:'Devolver a almacén',programar_pausa:'Programar pausa',reasignar:'Reasignar',anular:'Anular',iniciar:'Iniciar',pausar:'Reportar pausa',reanudar:'Reanudar',cerrar:'Cerrar y enviar a calidad',dictamen:'Registrar dictamen',cerrar_o2:'Ingresar O2 y cerrar'};
 function esJefe(rol){return !!JEFES[rol];}
 // Botones que ve cada rol en una orden.
 function acciones(rol,usuario,o){
@@ -14,6 +14,7 @@ function acciones(rol,usuario,o){
     if(activa&&o.material==='Por aprobar')out.push('aceptar_material','devolver_material');
     if(activa)out.push('programar_pausa','reasignar');
     if(o.estado==='Programada')out.push('anular');
+    if(o.estado==='Por O2')out.push('cerrar_o2');
   }else if(rol==='almacenista'){
     if(activa&&o.material==='Pendiente')out.push('enviar_aprobacion');
   }else if(rol==='envasado'){
@@ -34,7 +35,7 @@ function pestanas(rol){
 // Qué órdenes van en cada pestaña.
 function filtrar(rol,pestana,ordenes){
   return ordenes.filter(function(o){
-    if(pestana==='cerradas')return o.estado==='Cerrada'||o.estado==='Anulada';
+    if(pestana==='cerradas')return o.estado==='Cerrada'||o.estado==='Anulada'||(rol==='calidad'&&o.estado==='Por O2');
     if(rol==='almacenista')return pestana==='enviadas'?o.material!=='Pendiente':o.material==='Pendiente';
     if(rol==='calidad')return o.estado==='En calidad';
     return o.estado!=='Cerrada'&&o.estado!=='Anulada';
