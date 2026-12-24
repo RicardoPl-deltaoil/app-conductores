@@ -17,4 +17,16 @@ assert.equal(ctx.pendienteReal(s,[{servicioId:'a'}]),true);
 assert.equal(ctx.pendienteReal(s,[{fn:'despRegistrarServicio',args:[s]}]),true);
 assert.ok(ctx.anterior(s,[{...s,id:'z',orden:1}]));
 assert.ok(!ctx.anterior(s,[{...s,id:'z',orden:1,estado:'NOVEDAD'}]));
-console.log('19 comprobaciones OK');
+// Iniciar ruta: solo vehículos con preoperacional APTA hoy o habilitados por el jefe.
+const bloque=n=>{const b=code.split('function '+n+'(')[1];return 'function '+n+'('+b.slice(0,b.indexOf('\nfunction '));};
+const flota={vehiculos:[{placa:'AAA111'},{placa:'BBB222',conductor:'ana'},{placa:'CCC333'}],preop:{obligatoria:true,items:['x'],fecha:'2026-12-24',estado:{AAA111:'APTO',CCC333:'HABILITADO',BBB222:'NO APTO'}}};
+const v={LS:{cfg:'c'},get:()=>flota,today:()=>'2026-12-24',preopLocal:()=>null,ses:()=>({user:'ana'})};
+for(const n of ['vehiculoOk','vehiculosDisponibles','vehiculoSugerido'])vm.runInNewContext(bloque(n).split('\n//')[0],v);
+assert.equal(v.vehiculosDisponibles().map(x=>x.placa).join(),'AAA111,CCC333');
+assert.equal(v.vehiculoSugerido({vehiculo:'CCC333'}),'CCC333');
+assert.equal(v.vehiculoSugerido({vehiculo:'BBB222'}),'');
+v.preopLocal=()=>({vehiculo:'AAA111',resultado:'APTO'});
+assert.equal(v.vehiculoSugerido({}),'AAA111');
+v.preopLocal=()=>null;flota.preop.estado={CCC333:'HABILITADO'};
+assert.equal(v.vehiculoSugerido({}),'CCC333');
+console.log('24 comprobaciones OK');
