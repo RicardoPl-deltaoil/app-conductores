@@ -258,9 +258,18 @@ function pasaFiltro(s){var f=state.filtro;if(f==='pend')return !fin(s)&&s.estado
 
 // ---------- pantallas ----------
 function vLogin(){app.innerHTML='';if(window.Operativa)Operativa.sinSesion('conductores');}
+// Si el servidor está ocupado (mucha gente a la vez) se reintenta solo. Una clave mala no.
+function reintentarIngreso(hacer){
+  var inicio=Date.now();
+  function paso(n){return hacer().catch(function(e){
+    if(n>=3||!(e.net||/simult|too many|demasiad|tiempo de espera|lock timeout|Service |Servicio |try again|Inténtalo/i.test(e.message||''))||Date.now()-inicio>30000||navigator.onLine===false)throw e;
+    return new Promise(function(r){setTimeout(r,(1500+Math.random()*2500)*(n+1));}).then(function(){return paso(n+1);});
+  });}
+  return paso(0);
+}
 // Lo llama el ingreso único. acepta(r) descarta cuentas que pertenecen a otra área.
 function ingresar(usuario,contrasena,acepta,admin){
-  return call({a:'login',usuario:usuario,contrasena:contrasena}).then(function(r){
+  return reintentarIngreso(function(){return call({a:'login',usuario:usuario,contrasena:contrasena});}).then(function(r){
     function rechazar(mensaje,marca){call({a:'logout',token:r.token}).catch(function(){});var x=new Error(mensaje);x[marca]=true;throw x;}
     if(acepta&&!acepta(r))rechazar('La cuenta es de otra área.','otraArea');
     var prev=ses(),otro=!!(prev&&prev.user&&String(prev.user).toLowerCase()!==String(r.user).toLowerCase());

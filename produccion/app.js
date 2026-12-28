@@ -165,7 +165,7 @@ async function sync(forzar=false){
       if(st.redibujar||st.lastNet)refrescarLista();
       const otra=st.otra;st.otra=false;
       if(otra)sync(true);
-      else programar(L.intervalo(st.iguales,st.fallos,st.tab==='nueva'||st.tab==='bodega'));
+      else programar(L.intervalo(st.iguales,st.fallos,st.tab==='nueva'||st.tab==='bodega')+Math.random()*2000-1000); // desfase para que no lleguen juntos
     }
   }
 }
@@ -214,7 +214,7 @@ function vLogin(){
 }
 // Lo llama el ingreso único; valida contra la API de Producción.
 async function ingresar(usuario,contrasena){
-  const r=await call({a:'login',usuario,contrasena});
+  const r=await L.reintentar(()=>call({a:'login',usuario,contrasena}));
   if(!r?.token||!L.pestanas(r.role).length){
     if(r?.token)call({a:'logout',token:r.token}).catch(()=>{});
     throw Object.assign(new Error('Tu cuenta no tiene acceso a Producción.'),{otraArea:true});

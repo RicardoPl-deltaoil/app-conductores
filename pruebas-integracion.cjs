@@ -36,6 +36,12 @@ t('la orden solo se cierra con la O2: jefe o supervisor',()=>{
   assert.equal(P.filtrar('calidad','cerradas',[o]).length,1);
 });
 
+t('consultas cada 8 segundos; con fallos nunca antes',()=>{
+  const module={exports:{}};vm.runInNewContext(leer('produccion/logica.js'),{module});const P=module.exports;
+  for(const n of [0,5,50])assert.equal(P.intervalo(n,0,false),8000);
+  assert.equal(P.intervalo(0,1,false),8000);assert.equal(P.intervalo(0,9,false),30000);assert.equal(P.intervalo(0,0,true),12000);
+});
+
 // ---------- empaquetado y caché ----------
 const lista=(texto,re)=>texto.match(re)[1].split(',').map(x=>x.trim().slice(1,-1));
 const www=lista(leer('scripts/www.js'),/\[('index\.html'[^\]]*)\]/),sw=lista(leer('sw.js'),/var FILES=\[([^\]]*)\]/);
@@ -249,7 +255,7 @@ async function arrancar(guardado,nativa,cuentas={},sinRed){
     assert.equal(b.leer('dp_session').user,'beto');assert.deepEqual(b.leer('dp_servicios'),[]);
   });
   await caso('la caché PWA solo borra las propias',async()=>{
-    const h={},borradas=[],abiertas=['despachos-v17','operativa-v17','operativa-v20','otra-app-v1','despachos-portal','workbox-precache'];
+    const h={},borradas=[],abiertas=['despachos-v17','operativa-v17','operativa-v21','otra-app-v1','despachos-portal','workbox-precache'];
     vm.runInNewContext(leer('sw.js'),{self:{addEventListener:(n,f)=>h[n]=f,clients:{claim:async()=>{}}},URL,
       caches:{keys:async()=>abiertas,delete:async k=>borradas.push(k)}});
     let listo;h.activate({waitUntil:p=>listo=p});await listo;

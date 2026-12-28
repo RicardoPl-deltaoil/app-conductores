@@ -68,10 +68,20 @@ function transcurrido(o,ahora){
   return Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')+' min';
 }
 // Consulta rápida al cambiar. En reposo o con problemas de red, espacia los intentos.
+// Ingreso: si el servidor está ocupado (mucha gente a la vez) se reintenta solo. Una clave mala no.
+function pasajero(e){return !!(e&&(e.net||e.message==='Sin conexión'||/simult|too many|demasiad|tiempo de espera|lock timeout|Service |Servicio |try again|Inténtalo/i.test(e.message||'')));}
+function reintentar(hacer,espera){
+  const inicio=Date.now();
+  const paso=n=>hacer().catch(e=>{
+    if(n>=3||!pasajero(e)||Date.now()-inicio>30000||(typeof navigator!=='undefined'&&navigator.onLine===false))throw e;
+    return new Promise(r=>setTimeout(r,espera===undefined?(1500+Math.random()*2500)*(n+1):espera)).then(()=>paso(n+1));
+  });
+  return paso(0);
+}
 function intervalo(sinCambios,fallos,consultando){
-  if(fallos)return Math.min(30000,2000*Math.pow(2,fallos-1));
+  if(fallos)return Math.min(30000,Math.max(8000,2000*Math.pow(2,fallos-1)));
   if(consultando)return 12000;
-  return sinCambios<4?650:sinCambios<10?1500:3000;
+  return 8000; // no llenar los 30 cupos de Google; lo que hace el propio usuario se envía al momento
 }
 function claveBandeja(s){return 'pr_out:'+JSON.stringify([s.user,s.role]);}
 function saldo(v){
@@ -80,6 +90,6 @@ function saldo(v){
   return Number.isFinite(n)?n:null;
 }
 function vnum(v){return String(v||'0').split('.').map(Number).reduce(function(a,n){return a*1000+(n||0);},0);}
-var L={indice,normalizar,transcurrido,intervalo,claveBandeja,saldo,ROLES:ROLES,MOTIVOS_PAUSA:MOTIVOS_PAUSA,NOMBRE_ACCION:NOMBRE_ACCION,esJefe:esJefe,acciones:acciones,pestanas:pestanas,filtrar:filtrar,buscar:buscar,vnum:vnum};
+var L={reintentar,indice,normalizar,transcurrido,intervalo,claveBandeja,saldo,ROLES:ROLES,MOTIVOS_PAUSA:MOTIVOS_PAUSA,NOMBRE_ACCION:NOMBRE_ACCION,esJefe:esJefe,acciones:acciones,pestanas:pestanas,filtrar:filtrar,buscar:buscar,vnum:vnum};
 if(typeof module!=='undefined'&&module.exports)module.exports=L;else root.L=L;
 })(this);
