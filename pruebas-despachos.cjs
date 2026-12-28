@@ -29,4 +29,15 @@ v.preopLocal=()=>({vehiculo:'AAA111',resultado:'APTO'});
 assert.equal(v.vehiculoSugerido({}),'AAA111');
 v.preopLocal=()=>null;flota.preop.estado={CCC333:'HABILITADO'};
 assert.equal(v.vehiculoSugerido({}),'CCC333');
-console.log('24 comprobaciones OK');
+// Kilometraje de llegada: nunca menor que el último registrado.
+const cola=[],k={LS:{cfg:'c'},get:()=>({km:{ultimos:{AAA111:1000}}}),outbox:()=>cola};
+for(const n of ['ultimoKm','errorKm'])vm.runInNewContext(bloque(n).split('\n//')[0],k);
+assert.equal(k.ultimoKm('aaa111'),1000);
+cola.push({fn:'despPreoperacional',args:[{vehiculo:'AAA111',km:'1010'}]});
+assert.equal(k.ultimoKm('AAA111'),1010);
+assert.match(k.errorKm('1009',1010),/menor/);
+assert.match(k.errorKm('10800',1010),/2000/);
+assert.match(k.errorKm('10,5',1010),/enteros/);
+assert.equal(k.errorKm('1.080',1010),'');
+assert.equal(k.errorKm('1010',1010),'');
+console.log('31 comprobaciones OK');
