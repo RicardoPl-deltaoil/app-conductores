@@ -123,7 +123,7 @@ function lote(){
   for(var i=0;i<o.length&&sel.length<15;i++){var nf=nFotos(o[i]);if(nf&&sel.length&&fotos+nf>3)break;fotos+=nf;sel.push(o[i]);}
   var mas=sel.length<o.length,s=ses();
   var ops=sel.map(function(op){var a=JSON.parse(JSON.stringify(op.args));if(op.fotoId&&a[0])a[0].fotoId=op.fotoId;var x={k:op.k,fn:op.fn,args:a};if(op.foto&&!op.fotoId)x.foto=op.foto;if(op.fotos&&op.fotos.length)x.fotos=op.fotos;return x;});
-  var pideCfg=Date.now()-(get('dp_cfg_t',0)||0)>600000||sel.some(function(op){return op.fn==='despPreoperacional';});
+  var pideCfg=Date.now()-(get('dp_cfg_t',0)||0)>600000||sel.some(function(op){return op.fn==='despPreoperacional'||op.fn==='despLlegada';});
   return call({a:'lote',token:s&&s.token,ops:ops,refrescar:!mas,config:pideCfg,msg:get(LS.msgU,'')}).catch(handleAuth).then(function(r){
     var res={};(r&&r.resultados||[]).forEach(function(x){res[x.k]=x;});
     var q=outbox(),errs=get(LS.err,[]),quedan=[];
@@ -313,7 +313,7 @@ function vInicio(){
   var l=services(),hoy=today(),open=l.filter(function(s){return !fin(s);}),hechosHoy=l.filter(function(s){return fin(s)&&s.estado!=='CANCELADO'&&String(s.actualizadoEn||'').slice(0,10)===hoy;}).length,nov=l.filter(function(s){return s.estado==='NOVEDAD';}).length,rs=rutasActivas(),sig=siguiente(),nm=sinLeer();
   var hr=new Date().getHours(),saludo=hr<12?'Buenos días':hr<19?'Buenas tardes':'Buenas noches';
   var h='<h2>'+saludo+(ses()&&ses().user?', '+esc(ses().user):'')+'</h2>'+buscador('Buscar factura, cliente o dirección');
-  h+='<div id="res"></div><div id="inicio">'+preopCard();
+  h+='<div id="res"></div><div id="inicio">'+preopCard()+llegadaCard()+gastoCard();
   h+='<div class="kpis"><div><b>'+open.length+'</b><span>Por atender</span></div><div><b>'+hechosHoy+'</b><span>Listos hoy</span></div><div><b style="color:'+(nov?'#d92d20':'inherit')+'">'+nov+'</b><span>Novedades</span></div></div>';
   if(sig)h+='<div class="card next"><span class="kind">SIGUIENTE PEDIDO POR ENTREGAR'+(sig.ruta?' · '+esc(sig.ruta):'')+'</span><h3>'+esc(sig.cliente||sig.documento)+'</h3><div class="hint">'+esc(sig.documento)+(sig.direccion?' · '+esc(sig.direccion):'')+'</div><div class="row"><button class="btn sec" id="sigVer">Ver servicio</button>'+(sig.direccion||geo(sig)?'<a class="btn map" target="_blank" rel="noopener" href="'+esc(mapa(sig))+'">📍 Cómo llegar</a>':'')+'</div></div>';
   h+='<button class="tile" id="tAct"><span class="ti">🚚</span><span><b>Servicios activos</b><small>'+open.length+' servicio'+(open.length===1?'':'s')+' en '+rs.length+' ruta'+(rs.length===1?'':'s')+'</small></span><i>›</i></button>'+
@@ -325,6 +325,8 @@ function vInicio(){
   bindBusca(pintar);pintar();
   if(sig)$('sigVer').addEventListener('click',function(){state.sel=sig.id;state.desde='list';state.view='detalle';render();});
   if($('tPre'))$('tPre').addEventListener('click',function(){ir('preop');});
+  if($('tKm'))$('tKm').addEventListener('click',registrarLlegada);
+  if($('tGas'))$('tGas').addEventListener('click',registrarGasto);
   $('tAct').addEventListener('click',function(){ir('rutas');});
   $('tMap').addEventListener('click',function(){state.mapaRuta=null;ir('mapa');});
   $('tMsg').addEventListener('click',function(){ir('mensajes');});
@@ -605,6 +607,60 @@ function preopCard(){var p=(get(LS.cfg,{}).preop)||{};if(!p.items)return '';var 
   if(hecha&&hecha.resultado!=='APTO'&&p.fecha===today()&&(p.estado||{})[hecha.vehiculo]==='HABILITADO')return '<button class="tile" id="tPre"><span class="ti">✅</span><span><b>Vehículo habilitado</b><small>'+esc(hecha.vehiculo)+' · el jefe de despachos lo habilitó para hoy</small></span><i>›</i></button>';
   if(hecha)return '<button class="tile" id="tPre"><span class="ti">'+(hecha.resultado==='APTO'?'✅':'⛔')+'</span><span><b>Preoperacional '+(hecha.resultado==='APTO'?'hecha':'NO APTA')+'</b><small>'+esc(hecha.vehiculo)+' · '+(hecha.resultado==='APTO'?'disponible para rutas hoy':'el jefe de despachos debe habilitarlo')+(l&&l.pendiente?' · por enviar':'')+'</small></span><i>›</i></button>';
   return '<button class="tile" id="tPre" style="border:2px solid var(--warn)"><span class="ti">📝</span><span><b>Haz la preoperacional</b><small>Sin ella tu vehículo no queda disponible para las rutas de hoy</small></span><i>›</i></button>';}
+// ---------- kilometraje al volver a la empresa ----------
+// El último registrado es el que está por enviar (preoperacional o llegada) o, si no hay, el del servidor.
+function ultimoKm(placa){
+  var p=String(placa||'').toUpperCase(),q=outbox().filter(function(op){var a=op.args&&op.args[0];return (op.fn==='despPreoperacional'||op.fn==='despLlegada')&&a&&String(a.vehiculo).toUpperCase()===p;});
+  return q.length?Number(q[q.length-1].args[0].km):Number((((get(LS.cfg,{}).km)||{}).ultimos||{})[p])||0;
+}
+// Devuelve el problema con la lectura escrita, o '' si sirve. El servidor vuelve a revisar lo mismo.
+function errorKm(texto,ultimo){
+  var t=String(texto||'').trim().replace(/[.\s]/g,'');
+  if(!/^\d{1,7}$/.test(t)||!Number(t))return 'Escribe el kilometraje en números enteros.';
+  if(ultimo&&Number(t)<ultimo)return 'No puede ser menor que el último registrado ('+ultimo+'). Revisa el tablero.';
+  if(ultimo&&Number(t)-ultimo>2000)return 'Son más de 2000 km desde el último registrado ('+ultimo+'). Revisa el número.';
+  return '';
+}
+// Solo aparece cuando el servidor ya recibe lecturas de llegada (cfg.km).
+function llegadaCard(){
+  if(!get(LS.cfg,{}).km)return '';var u=get('dp_llegada',null);
+  return '<button class="tile" id="tKm"><span class="ti">🏁</span><span><b>Llegué a la empresa</b><small>'+(u&&u.fecha===today()?'Registrado hoy: '+esc(u.vehiculo)+' · '+esc(u.km)+' km':'Marca el kilometraje del vehículo al volver')+'</small></span><i>›</i></button>';
+}
+function registrarLlegada(){
+  var cfg=get(LS.cfg,{}),veh=cfg.vehiculos||[],p=preopLocal(),enRuta=services().filter(function(s){return s.vehiculo&&String(s.actualizadoEn||s.fechaProgramada||'').slice(0,10)===today();})[0],
+    sel=String((p&&p.vehiculo)||(((cfg.preop||{}).mia)||{}).vehiculo||(enRuta&&enRuta.vehiculo)||'').toUpperCase();
+  modal('<h3>Kilometraje de llegada</h3><label for="lv">Vehículo</label><select id="lv"><option value="">Elige el vehículo</option>'+veh.map(function(v){return '<option value="'+esc(v.placa)+'"'+(String(v.placa).toUpperCase()===sel?' selected':'')+'>'+esc(v.placa+(v.tipo?' · '+v.tipo:''))+'</option>';}).join('')+'</select>'+
+    '<label for="lk">Kilometraje que marca el tablero</label><input id="lk" inputmode="numeric" placeholder="Ej. 120580"><p class="hint" id="lu"></p><div class="err" id="le"></div><div class="row"><button class="btn sec" id="mno">Cancelar</button><button class="btn pri" id="msi">Guardar</button></div>');
+  function ayuda(){var u=ultimoKm($('lv').value);$('lu').textContent=u?'Último registrado: '+u+' km':'';}
+  $('lv').addEventListener('change',ayuda);ayuda();
+  $('mno').addEventListener('click',cerrarModal);
+  $('msi').addEventListener('click',function(){
+    var placa=$('lv').value,u=ultimoKm(placa),e=placa?errorKm($('lk').value,u):'Elige el vehículo.';if(e){$('le').textContent=e;return;}
+    var km=Number($('lk').value.replace(/[.\s]/g,''));
+    if(!enqueue({k:uid('K'),fn:'despLlegada',args:[{id:uid('L'),vehiculo:placa,km:km,fechaHora:new Date().toISOString(),sinSenal:!navigator.onLine}],doc:'kilometraje '+placa}))return;
+    set('dp_llegada',{fecha:today(),vehiculo:placa,km:km});cerrarModal();toast(u?'Guardado: '+(km-u)+' km desde el último registro.':'Kilometraje guardado.');render();sync();
+  });
+}
+// Gastos de viajes largos: peajes, hospedaje y alimentación.
+function gastoCard(){
+  if(!get(LS.cfg,{}).km)return '';
+  return '<button class="tile" id="tGas"><span class="ti">🧾</span><span><b>Gastos del viaje</b><small>Peajes, hospedaje y alimentación en viajes largos</small></span><i>›</i></button>';
+}
+function registrarGasto(){
+  var cfg=get(LS.cfg,{}),veh=cfg.vehiculos||[],p=preopLocal(),sel=String((p&&p.vehiculo)||(((cfg.preop||{}).mia)||{}).vehiculo||'').toUpperCase();
+  modal('<h3>Gasto del viaje</h3><label for="gv">Vehículo</label><select id="gv"><option value="">Elige el vehículo</option>'+veh.map(function(v){return '<option value="'+esc(v.placa)+'"'+(String(v.placa).toUpperCase()===sel?' selected':'')+'>'+esc(v.placa+(v.tipo?' · '+v.tipo:''))+'</option>';}).join('')+'</select>'+
+    '<label for="gt">Tipo</label><select id="gt"><option value="">Elige el gasto</option><option value="PEAJE">Peaje</option><option value="HOSPEDAJE">Hospedaje</option><option value="ALIMENTACION">Alimentación</option></select>'+
+    '<label for="gm">Valor en pesos</label><input id="gm" inputmode="numeric" placeholder="Ej. 18500"><label for="gf">Fecha</label><input id="gf" type="date" value="'+today()+'" max="'+today()+'"><label for="gn">Nota (opcional)</label><input id="gn" maxlength="200">'+
+    '<div class="err" id="ge"></div><div class="row"><button class="btn sec" id="mno">Cancelar</button><button class="btn pri" id="msi">Guardar</button></div>');
+  $('mno').addEventListener('click',cerrarModal);
+  $('msi').addEventListener('click',function(){
+    var placa=$('gv').value,tipo=$('gt').value,valor=Number($('gm').value.replace(/[$.\s]/g,'')),fecha=$('gf').value;
+    var e=!placa?'Elige el vehículo.':!tipo?'Elige el tipo de gasto.':!(valor>0&&valor<=20000000&&Math.floor(valor)===valor)?'Escribe el valor en pesos, sin decimales.':!fecha||fecha>today()?'Revisa la fecha.':'';
+    if(e){$('ge').textContent=e;return;}
+    if(!enqueue({k:uid('K'),fn:'despGasto',args:[{id:uid('G'),vehiculo:placa,tipo:tipo,valor:valor,fecha:fecha,nota:$('gn').value.trim(),sinSenal:!navigator.onLine}],doc:'gasto '+placa}))return;
+    cerrarModal();toast('Gasto guardado.');render();sync();
+  });
+}
 function preopPreguntas(p){// v1.11: preguntas con tipo (F-PR-23); si el servidor es anterior, la lista vieja de 22 ítems (Bien/Mal/N/A)
   if(Array.isArray(p.preguntas)&&p.preguntas.length)return p.preguntas.map(function(q){return {p:q.p,t:q.t==='SN'?'SN':'BM',ok:q.t==='SN'?(q.ok==='NO'?'NO':'SI'):'B',opc:!!q.opc,crit:!!q.crit};});
   var crit=p.criticos||[];return (p.items||[]).map(function(it){return {p:it,t:'BMN',ok:'B',opc:false,crit:crit.indexOf(it)>=0};});}
