@@ -53,4 +53,15 @@ assert.match(k.errorKm('10800',1010),/2000/);
 assert.match(k.errorKm('10,5',1010),/enteros/);
 assert.equal(k.errorKm('1.080',1010),'');
 assert.equal(k.errorKm('1010',1010),'');
+// Estado del carro asignado: manda la habilitación del jefe sobre un NO APTO local.
+for(const n of ['estadoPreop','errorGasto','tiposGasto'])vm.runInNewContext(bloque(n),Object.assign(v,{TIPOS_GASTO:[['PEAJE'],['PARQUEADERO'],['COMBUSTIBLE'],['ALIMENTACION'],['HOSPEDAJE'],['OTRO']]}));
+assert.equal(v.estadoPreop('BBB222'),'NO APTO');assert.equal(v.estadoPreop('DDD444'),'');
+v.preopLocal=()=>({vehiculo:'DDD444',resultado:'APTO'});assert.equal(v.estadoPreop('DDD444'),'APTO');
+v.preopLocal=()=>({vehiculo:'CCC333',resultado:'NO APTO'});assert.equal(v.estadoPreop('CCC333'),'HABILITADO');
+// Gastos: foto obligatoria salvo en peajes y nota obligatoria en «Otro».
+const g={tipo:'PEAJE',valor:18500,fecha:hoy,nota:'',fotos:0},err=x=>v.errorGasto({...g,...x},true,hoy);
+assert.equal(err({}),'');assert.match(err({tipo:'ALIMENTACION'}),/foto/);assert.equal(err({tipo:'ALIMENTACION',fotos:1}),'');
+assert.match(err({tipo:'OTRO',fotos:1}),/nota/);assert.match(err({valor:10.5}),/pesos/);assert.match(err({fecha:'2026-12-25'}),/fecha/);
+assert.equal(v.errorGasto({...g,tipo:'HOSPEDAJE'},false,hoy),'');
+assert.equal(v.tiposGasto(false).length,3);assert.equal(v.tiposGasto(true).length,6);
 console.log('Pruebas de despachos OK');
