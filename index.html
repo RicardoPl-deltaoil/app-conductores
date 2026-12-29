@@ -71,7 +71,6 @@ input[readonly]{background:var(--soft)}
 .parada{display:inline-grid;place-items:center;min-width:24px;height:24px;border-radius:12px;background:var(--r);color:#fff;font-size:12px;font-weight:800;margin-right:6px;padding:0 6px}
 .pend{font-size:12px;color:var(--warn);font-weight:700}
 .empty{text-align:center;color:var(--muted);padding:30px 10px}
-.fab{position:fixed;right:16px;bottom:calc(var(--navh) + 16px + env(safe-area-inset-bottom));z-index:6;width:62px;height:62px;border-radius:50%;border:0;background:var(--r);color:#fff;font-size:34px;line-height:1;box-shadow:0 8px 20px rgba(196,0,15,.4)}
 .kv{display:grid;grid-template-columns:110px 1fr;gap:7px 10px;font-size:15px}.kv span{color:var(--muted)}
 .photos{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .photos div{position:relative}.photos img{width:78px;height:78px;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block}
@@ -85,7 +84,7 @@ html[data-theme=dark] .back{color:#ff7a84}
 .tile{display:flex;align-items:center;gap:14px;width:100%;text-align:left;border:0;background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px;box-shadow:var(--sh);font:inherit;color:inherit}
 .tile .ti{font-size:28px;width:48px;height:48px;display:grid;place-items:center;background:#fff1f1;border-radius:12px;flex:none}
 html[data-theme=dark] .tile .ti{background:#3a1d20}
-.tile>span:nth-child(2){flex:1;min-width:0}.tile b{display:block;font-size:17px}.tile small{display:block;color:var(--muted);font-size:14px;margin-top:2px}.tile i{font-style:normal;font-size:26px;color:#98a2b3}
+.tile:disabled{opacity:.55}.tile.hecho .ti{background:#e7f6ec;color:var(--ok);font-weight:800}.tile.falta{border:2px solid var(--warn)}.paso .ti{font-weight:800;color:var(--r)}.btn:disabled{opacity:.55}#tGas{margin-bottom:12px}.gasto{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;padding:8px 0;border-top:1px solid var(--line)}.gasto small{display:block;color:var(--muted)}.g-APROBADO{background:#e7f6ec;color:var(--ok)}.g-RECHAZADO{background:#fee4e2;color:#b42318}.tile>span:nth-child(2){flex:1;min-width:0}.tile b{display:block;font-size:17px}.tile small{display:block;color:var(--muted);font-size:14px;margin-top:2px}.tile i{font-style:normal;font-size:26px;color:#98a2b3}
 .bar{display:block;height:6px;background:var(--soft);border-radius:6px;margin-top:8px;overflow:hidden}.bar span{display:block;height:100%;background:#12b76a}
 .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
 .kpis div{background:var(--card);border-radius:14px;padding:12px 8px;text-align:center;box-shadow:var(--sh)}.kpis b{display:block;font-size:24px}.kpis span{font-size:12px;color:var(--muted)}
@@ -161,10 +160,8 @@ html[data-area=produccion] body>:not(.op-full):not(#opAviso):not(#bloqueo):not(.
 <div id="net"></div>
 <div id="ptr"><span>↓ Desliza para actualizar</span></div>
 <main id="app"></main>
-<button class="fab" id="fab" hidden aria-label="Registrar servicio">+</button>
 <nav id="nav" hidden>
  <button data-v="list"><span>🏠</span>Inicio</button>
- <button data-v="rutas"><span>🚚</span>Rutas</button>
  <button data-v="mapa"><span>🗺️</span>Mapa</button>
  <button data-v="mensajes"><span>💬</span>Mensajes<em id="msgN" hidden></em></button>
  <button data-v="historial"><span>🗂️</span>Historial</button>
