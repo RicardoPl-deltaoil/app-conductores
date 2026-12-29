@@ -1,0 +1,58 @@
+# Compila "Operativa Pruebas": se instala al lado de la app real y nunca toca su servidor ni su canal de actualización.
+# No publica Releases; el APK queda como artefacto de la ejecución.
+name: App Android de pruebas
+on:
+  push:
+    branches: [pruebas, 'claude/**']
+    paths: ['app.js','gps.js','config.js','index.html','operativa.js','actualizador.js','produccion/**','scripts/**','android/**','package.json','capacitor.config.json','.github/workflows/android-pruebas.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-pruebas-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      APP_PRUEBAS: '1'
+      PRUEBAS_API_URL: ${{ vars.PRUEBAS_API_URL }}
+      PRUEBAS_API_URL_PRODUCCION: ${{ vars.PRUEBAS_API_URL_PRODUCCION }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Preparar app web
+        run: |
+          echo "APP_VERSION_NAME=$(node -p "require('./package.json').version")-pruebas" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=$((20000 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
+          npm ci --no-audit --no-fund
+          npm test
+          npm run www
+          npx cap sync android
+          sed -i 's#>Delta Oil Operativa<#>Operativa Pruebas<#' android/app/src/main/res/values/strings.xml
+      - name: Llave de firma
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS" ]; then echo "::error::Falta el secreto ANDROID_KEYSTORE_B64"; exit 1; fi
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/firma.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/firma.jks" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=deltaoil-despachos" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=despachos" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=deltaoil-despachos" >> "$GITHUB_ENV"
+      - name: Compilar APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/operativa-pruebas.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: operativa-pruebas-apk
+          path: ${{ runner.temp }}/operativa-pruebas.apk

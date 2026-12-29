@@ -173,7 +173,7 @@ if(plug('LocalNotifications')){
 function pushOk(){return localStorage.getItem('dp_push_ok')===me()&&!!(get(LS.cfg,{}).push);}
 function abrirAviso(x){x=x||{};if(!ses()||!ses().token)return;if(window.Operativa)Operativa.mostrar('conductores');if(x.v==='mensajes')ir('mensajes');else if(x.r){state.ruta=x.r;ir('ruta');}else ir('rutas');sync();}
 function pushInit(){
-  if(!plug('PushNotifications')||!ses()||!ses().token||!get(LS.cfg,{}).push||state.pushUser===me())return;
+  if(CONFIG.PRUEBAS||!plug('PushNotifications')||!ses()||!ses().token||!get(LS.cfg,{}).push||state.pushUser===me())return;
   if(!state.pushIni){state.pushIni=true;try{
     C.nativeCallback('PushNotifications','addListener',{eventName:'registration'},function(t){var tok=t&&t.value,u=me();if(!tok||!u)return;localStorage.setItem('dp_push_ok',u);
       var g=get('dp_push_tok',{});if(g.t===tok&&g.u===u&&Date.now()-(g.f||0)<7*864e5)return;

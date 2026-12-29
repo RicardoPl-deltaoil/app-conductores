@@ -7,11 +7,15 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// App "Operativa Pruebas" (APP_PRUEBAS=1): otro paquete, se instala al lado de la real.
+def esPruebas = System.getenv("APP_PRUEBAS") == "1"
+
 android {
     namespace = "co.deltaoil.despachos"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "co.deltaoil.despachos"
+        if (esPruebas) applicationIdSuffix ".pruebas"
         minSdkVersion rootProject.ext.minSdkVersion
         // La versión la pone el flujo de GitHub Actions (APP_VERSION_CODE / APP_VERSION_NAME).
         versionCode Integer.parseInt(System.getenv("APP_VERSION_CODE") ?: "1")
@@ -60,7 +64,7 @@ apply from: 'capacitor.build.gradle'
 
 try {
     def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
+    if (!esPruebas && servicesJSON.text) {
         apply plugin: 'com.google.gms.google-services'
     }
 } catch(Exception e) {
