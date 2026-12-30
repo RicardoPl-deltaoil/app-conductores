@@ -61,7 +61,11 @@ html[data-theme=dark] .seg button.on{color:#ff7a84}
 .svc b{font-size:17px}.svc .sub{color:var(--muted);font-size:14px;margin-top:3px}
 .tag{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
 .e-PROGRAMADO{border-left-color:#98a2b3}.t-PROGRAMADO{background:var(--soft);color:var(--muted)}
-.e-EN_RUTA{border-left-color:#1570ef}.t-EN_RUTA{background:var(--blues);color:var(--blue)}
+.e-EN_RUTA{border-left-color:#6172f3}.t-EN_RUTA{background:var(--blues);color:var(--blue)}
+.e-ENTREGANDO{border-left-color:#1570ef}.t-ENTREGANDO{background:#1570ef;color:#fff}
+.e-PAUSADA{border-left-color:#f79009}.t-PAUSADA{background:#fef0c7;color:#93370d}
+.svc-acc{display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 14px}.svc-acc button,.svc-acc a{flex:1 1 30%;border:0;border-radius:10px;padding:11px 8px;font:600 14px system-ui,Arial,sans-serif;background:var(--soft);color:var(--ink);text-align:center;text-decoration:none}.svc-acc .pri{background:var(--r);color:#fff}.svc-acc .ok{background:var(--ok);color:#fff}.svc-acc a{background:var(--blues);color:var(--blue)}
+.cli b{display:block}.cli small{display:block;color:var(--muted);margin-bottom:6px}.cli .row .btn{text-align:center;text-decoration:none}
 .e-ENTREGADO,.e-RECOGIDO{border-left-color:#12b76a}.t-ENTREGADO,.t-RECOGIDO{background:#dcfae6;color:#085d3a}
 .e-NOVEDAD{border-left-color:var(--r2)}.t-NOVEDAD{background:#fde7e9;color:#9b0010}
 .e-CANCELADO{border-left-color:#98a2b3;opacity:.75}.t-CANCELADO{background:var(--soft);color:var(--muted)}
@@ -109,12 +113,6 @@ html[data-theme=dark] .tile .ti{background:#3a1d20}
 html[data-theme=dark] #nav button.on{color:#ff7a84}
 #nav button.on:before{content:'';position:absolute;top:0;left:25%;right:25%;height:3px;border-radius:0 0 3px 3px;background:var(--r)}
 #nav em{position:absolute;top:7px;left:calc(50% + 6px);background:var(--r2);color:#fff;font-style:normal;font-size:11px;font-weight:800;min-width:18px;height:18px;border-radius:9px;display:grid;place-items:center;padding:0 5px}
-/* Mapa */
-html[data-size=l] #mapa{zoom:.892857}html[data-size=xl] #mapa{zoom:.8}
-#mapa{height:52vh;min-height:300px;border-radius:14px;overflow:hidden;margin-bottom:12px;box-shadow:var(--sh);background:var(--soft)}
-.pin{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);display:grid;place-items:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4)}
-.pin b{transform:rotate(45deg);color:#fff;font:800 12px system-ui}
-.yome{width:18px;height:18px;border-radius:50%;background:#1570ef;border:3px solid #fff;box-shadow:0 0 0 6px rgba(21,112,239,.25)}
 /* Chat */
 .chat{display:flex;flex-direction:column;gap:8px;padding-bottom:10px}
 .bub{max-width:82%;padding:10px 12px;border-radius:16px;background:var(--card);box-shadow:var(--sh);white-space:pre-wrap;word-wrap:break-word;font-size:15px}
@@ -151,7 +149,6 @@ html[data-area=produccion] body>:not(.op-full):not(#opAviso):not(#bloqueo):not(.
 .modal.bloqueo{z-index:80}
 #opAviso{z-index:90}
 .mbox.upd .btn{text-align:center;text-decoration:none}
-.osm-oscuro{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}
 </style>
 </head>
 <body class="sinnav">
@@ -162,7 +159,7 @@ html[data-area=produccion] body>:not(.op-full):not(#opAviso):not(#bloqueo):not(.
 <main id="app"></main>
 <nav id="nav" hidden>
  <button data-v="list"><span>🏠</span>Inicio</button>
- <button data-v="mapa"><span>🗺️</span>Mapa</button>
+ <button data-v="rutas"><span>📋</span>Rutas</button>
  <button data-v="mensajes"><span>💬</span>Mensajes<em id="msgN" hidden></em></button>
  <button data-v="historial"><span>🗂️</span>Historial</button>
 </nav>

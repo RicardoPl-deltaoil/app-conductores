@@ -1,67 +1,73 @@
 const assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('node:fs');
 const code=fs.readFileSync('app.js','utf8');
-const ctx={FIN:['ENTREGADO','RECOGIDO','CANCELADO']};
-for(const name of ['today','fin','anterior','vencido','pendienteReal']){
- const block=code.split('function '+name+'(')[1];
- vm.runInNewContext('function '+name+'('+block.slice(0,block.indexOf(block.startsWith('){return')||name==='fin'?'\n':'\n}')+(name==='fin'||name==='today'?0:2)).split(name==='today'?'\n':'///')[0],ctx);
-}
-let s={id:'a',rutaId:'b',orden:2,fechaProgramada:'2026-12-18',estado:'EN RUTA'};
-assert.equal(ctx.today(Date.parse('2026-12-19T04:59:59Z')),'2026-12-18');
-assert.equal(ctx.today(Date.parse('2026-12-19T05:00:00Z')),'2026-12-19');
-for(const estado of ['PROGRAMADO','EN RUTA','NOVEDAD','ENTREGADO','RECOGIDO','CANCELADO']){
- assert.equal(ctx.vencido({...s,estado},'2026-12-19'),!ctx.FIN.includes(estado));
- assert.equal(ctx.vencido({...s,estado},'2026-12-18'),false);
-}
-assert.equal(ctx.pendienteReal({...s,pendiente:true},[]),false);
-assert.equal(ctx.pendienteReal(s,[{servicioId:'a'}]),true);
-assert.equal(ctx.pendienteReal(s,[{fn:'despRegistrarServicio',args:[s]}]),true);
-assert.ok(ctx.anterior(s,[{...s,id:'z',orden:1}]));
-assert.ok(!ctx.anterior(s,[{...s,id:'z',orden:1,estado:'NOVEDAD'}]));
-// El vehículo lo pone la ruta: solo sale si tiene preoperacional APTA hoy o lo habilitó el jefe.
-const bloque=n=>{const b=code.split('function '+n+'(')[1];return 'function '+n+'('+b.slice(0,b.indexOf('\nfunction ')).split('\n//')[0];};
-const flota={preop:{obligatoria:true,items:['x'],fecha:'2026-12-24',estado:{AAA111:'APTO',CCC333:'HABILITADO',BBB222:'NO APTO'}}};
-let salidas=[],avisos=[];
-const v={LS:{cfg:'c'},get:()=>flota,today:ms=>ms==null?'2026-12-24':ctx.today(ms),fin:s=>ctx.FIN.includes(s.estado)||s.estado==='NO ENTREGADO',preopLocal:()=>null,
- modal:h=>{avisos.push(h);},$:()=>({addEventListener(){}}),esc:x=>x,cerrarModal(){},cambiar:(s,e)=>salidas.push(e+' '+s.vehiculo),ir(){},state:{}};
-for(const n of ['vehiculoOk','placaDe','viajeActual','iniciarRuta','puedeGasto','puedeLlegada'])vm.runInNewContext(bloque(n),v);
-for(const vehiculo of ['AAA111','CCC333','BBB222','DDD444',''])v.iniciarRuta({vehiculo});
-assert.equal(salidas.join(),'EN RUTA AAA111,EN RUTA CCC333');
-assert.equal(avisos.length,3);assert.match(avisos[2],/sin vehículo/);
-// Viaje en curso, gastos y llegada.
-const hoy='2026-12-24',p=(id,estado,extra)=>({id,estado,vehiculo:'AAA111',rutaId:'R1',ruta:'Norte',fechaProgramada:hoy,...extra});
-const viaje=(l,m={})=>v.viajeActual(l,m,hoy);
-assert.equal(viaje([p('a','PROGRAMADO',{vehiculo:''}),p('b','CANCELADO')]),null);
-let t=viaje([p('a','PROGRAMADO')]);assert.equal(t.vehiculo,'AAA111');assert.ok(!v.puedeLlegada(t));assert.ok(v.puedeGasto(t));
-assert.ok(!v.puedeGasto(viaje([p('a','PROGRAMADO',{vehiculo:'DDD444'})])));
-assert.ok(!v.puedeLlegada(viaje([p('a','ENTREGADO'),p('b','PROGRAMADO')])));
-assert.ok(!v.puedeLlegada(viaje([p('a','ENTREGADO'),p('b','EN RUTA')])));
-t=viaje([p('a','ENTREGADO'),p('b','NOVEDAD'),p('c','CANCELADO')]);assert.ok(v.puedeLlegada(t));assert.equal(t.ids.join(),'a,b');
-assert.equal(viaje([p('a','ENTREGADO')],{a:hoy}),null);
-assert.equal(viaje([p('a','ENTREGADO'),p('z','PROGRAMADO',{vehiculo:'CCC333',rutaId:'R2'})],{a:hoy}).vehiculo,'CCC333');
-assert.equal(viaje([p('z','PROGRAMADO',{vehiculo:'CCC333',rutaId:'R2'}),p('a','ENTREGADO')]).vehiculo,'AAA111');
-// Viaje de ayer sin llegada marcada: sigue pendiente; lo de hace días ya no.
-assert.ok(v.puedeLlegada(viaje([p('a','ENTREGADO',{fechaProgramada:'2026-12-23',actualizadoEn:'2026-12-23T20:00:00Z'})])));
-assert.equal(viaje([p('a','ENTREGADO',{fechaProgramada:'2026-12-20',actualizadoEn:'2026-12-20T20:00:00Z'})]),null);
-// Kilometraje de llegada: nunca menor que el último registrado.
-const cola=[],k={LS:{cfg:'c'},get:()=>({km:{ultimos:{AAA111:1000}}}),outbox:()=>cola};
-for(const n of ['ultimoKm','errorKm'])vm.runInNewContext(bloque(n).split('\n//')[0],k);
+// Toma de app.js las funciones por nombre, sin arrancar la app.
+const bloque=n=>{const i=code.indexOf('\nfunction '+n+'(');assert.ok(i>=0,n);const b=code.slice(i+1);const una=b.split('\n')[0];
+  if(/\}\s*$/.test(una)&&(una.match(/\{/g)||[]).length===(una.match(/\}/g)||[]).length)return una;return b.slice(0,b.indexOf('\n}')+2);};
+const ctx=(extra,...nombres)=>{const c=Object.assign({FIN:['ENTREGADO','RECOGIDO','CANCELADO'],VIAJES_DESDE:'2026-12-30',KM_MAX_VIAJE:6000},extra);for(const n of nombres)vm.runInNewContext(bloque(n),c);return c;};
+const igual=(a,b)=>assert.equal(JSON.stringify(a),JSON.stringify(b));
+const hoy='2027-01-05';
+const s=(id,estado,extra)=>({id,estado,documento:'F-'+id,vehiculo:'AAA111',rutaId:'R1',fechaProgramada:hoy,...extra});
+
+const c=ctx({},'today','fin','vencido','pendienteReal','etiqueta','conViaje','placaDe','paraSalir','bloqueoEntrega','viajeLocal','viajeDeGasto');
+assert.equal(c.today(Date.parse('2026-12-19T04:59:59Z')),'2026-12-18');
+// Las rutas ya no vencen; lo programado antes de los viajes conserva la regla vieja.
+assert.equal(c.vencido(s('a','PROGRAMADO',{fechaProgramada:'2027-01-04'}),hoy),false);
+assert.equal(c.vencido(s('a','PROGRAMADO',{fechaProgramada:'2026-12-20'}),hoy),true);
+assert.equal(c.vencido(s('a','PROGRAMADO',{fechaProgramada:'2026-12-20',viajeId:'V'}),hoy),false);
+assert.equal(c.pendienteReal(s('a','EN RUTA'),[{servicioId:'a'}]),true);
+// Nombres de estado.
+const ab={id:'V1'};
+assert.equal(c.etiqueta(s('a','PROGRAMADO'),null),'PROGRAMADO');
+assert.equal(c.etiqueta(s('a','PROGRAMADO',{viajeId:'V1'}),ab),'EN RUTA');
+assert.equal(c.etiqueta(s('a','EN RUTA',{viajeId:'V1'}),ab),'ENTREGANDO');
+assert.equal(c.etiqueta(s('a','PROGRAMADO',{viajeId:'V1',pausada:'SI'}),ab),'PAUSADA');
+assert.equal(c.etiqueta(s('a','ENTREGADO',{pausada:'SI'}),ab),'ENTREGADO');
+// Salida: lo de hoy y lo atrasado, por vehículo; lo futuro y lo que ya salió no.
+igual(c.paraSalir([s('a','PROGRAMADO'),s('b','PROGRAMADO',{fechaProgramada:'2027-01-04',rutaId:'R2'}),s('c','PROGRAMADO',{fechaProgramada:'2027-01-06'}),s('d','PROGRAMADO',{viajeId:'V0'}),s('e','ENTREGADO'),s('f','PROGRAMADO',{vehiculo:''})],hoy),
+  [{vehiculo:'AAA111',ids:['a','b'],rutas:['R1','R2'],fecha:'2027-01-04'}]);
+// Una entrega a la vez, en cualquier orden, y solo después de la salida.
+const l=[s('a','PROGRAMADO',{viajeId:'V1',orden:1}),s('b','PROGRAMADO',{viajeId:'V1',orden:2})];
+assert.equal(c.bloqueoEntrega(l[1],l,ab),null);
+assert.equal(c.bloqueoEntrega(l[1],l,null).salida,true);
+assert.equal(c.bloqueoEntrega(l[1],[{...l[0],estado:'EN RUTA'},l[1]],ab).otra.id,'a');
+// El viaje sin señal: la salida y la llegada en cola ya cuentan.
+const salida={fn:'despSalida',args:[{id:'V1',vehiculo:'AAA111',km:100,fechaHora:'2027-01-05T13:00:00Z'}],servicios:['a','b'],rutas:['R1']};
+const llegada={fn:'despLlegada',args:[{id:'L1',vehiculo:'AAA111',km:180,fechaHora:'2027-01-05T20:00:00Z'}],servicios:['a','b']};
+const ahora=Date.parse('2027-01-05T21:00:00Z');
+assert.equal(c.viajeLocal(undefined,[salida],ahora).abierto.id,'V1');
+let v=c.viajeLocal(undefined,[salida,llegada],ahora);assert.equal(v.abierto,null);assert.equal(v.reciente.kmLlegada,180);
+assert.equal(c.viajeLocal(undefined,[salida,llegada],ahora+2*86400000).reciente,null);
+let ll=c.conViaje([s('a','ENTREGADO'),s('b','PROGRAMADO')],[salida]);assert.equal(ll[1].viajeId,'V1');
+ll=c.conViaje([s('a','ENTREGADO'),s('b','PROGRAMADO'),s('n','NOVEDAD')],[salida,llegada]);igual(ll.map(x=>x.estado),['ENTREGADO','NO ENTREGADO','NOVEDAD']);
+// Gasto en la ruta del viaje abierto o del que acaba de llegar.
+assert.equal(c.viajeDeGasto({abierto:{id:'V1',rutas:['R1']}},'R1').id,'V1');
+assert.equal(c.viajeDeGasto({abierto:{id:'V2',rutas:['R9']},reciente:{id:'V1',rutas:['R1']}},'R1').id,'V1');
+assert.equal(c.viajeDeGasto({abierto:{id:'V1',rutas:['R1']}},'R2'),null);
+assert.equal(c.viajeDeGasto({abierto:{id:'V1',rutas:[]}},'').id,'V1');
+
+// Kilometraje.
+const cola=[],k=ctx({LS:{cfg:'c'},get:()=>({km:{ultimos:{AAA111:1000}}}),outbox:()=>cola},'ultimoKm','errorKm');
 assert.equal(k.ultimoKm('aaa111'),1000);
-cola.push({fn:'despPreoperacional',args:[{vehiculo:'AAA111',km:'1010'}]});
-assert.equal(k.ultimoKm('AAA111'),1010);
-assert.match(k.errorKm('1009',1010),/menor/);
-assert.match(k.errorKm('10800',1010),/2000/);
-assert.match(k.errorKm('10,5',1010),/enteros/);
-assert.equal(k.errorKm('1.080',1010),'');
-assert.equal(k.errorKm('1010',1010),'');
-// Estado del carro asignado: manda la habilitación del jefe sobre un NO APTO local.
-for(const n of ['estadoPreop','errorGasto','tiposGasto'])vm.runInNewContext(bloque(n),Object.assign(v,{TIPOS_GASTO:[['PEAJE'],['PARQUEADERO'],['COMBUSTIBLE'],['ALIMENTACION'],['HOSPEDAJE'],['OTRO']]}));
-assert.equal(v.estadoPreop('BBB222'),'NO APTO');assert.equal(v.estadoPreop('DDD444'),'');
-v.preopLocal=()=>({vehiculo:'DDD444',resultado:'APTO'});assert.equal(v.estadoPreop('DDD444'),'APTO');
-v.preopLocal=()=>({vehiculo:'CCC333',resultado:'NO APTO'});assert.equal(v.estadoPreop('CCC333'),'HABILITADO');
-// Gastos: foto obligatoria salvo en peajes y nota obligatoria en «Otro».
-const g={tipo:'PEAJE',valor:18500,fecha:hoy,nota:'',fotos:0},err=x=>v.errorGasto({...g,...x},true,hoy);
+cola.push({fn:'despSalida',args:[{vehiculo:'AAA111',km:1010}]});assert.equal(k.ultimoKm('AAA111'),1010);
+assert.match(k.errorKm('1009',1010),/menor/);assert.equal(k.errorKm('4000',1010),'');assert.match(k.errorKm('10800',1010),/6000/);assert.match(k.errorKm('10,5',1010),/enteros/);assert.equal(k.errorKm('1.080',1010),'');
+
+// Preoperacional de cualquier vehículo: varias al día; la habilitación del jefe manda sobre un NO APTO.
+const flota={preop:{obligatoria:true,items:['x'],fecha:hoy,estado:{AAA111:'APTO',CCC333:'HABILITADO',BBB222:'NO APTO'},mias:[{vehiculo:'CCC333',resultado:'NO APTO'}]}};
+let guardado=null;
+const p=ctx({LS:{cfg:'c'},today:()=>hoy,get:(key,d)=>key==='dp_preop_hoy'?guardado||d:flota,set:(key,x)=>{guardado=x;},outbox:()=>[]},'preopLocal','guardarPreop','limpiarPreop','vehiculoOk','estadoPreop','preopsDeHoy');
+assert.ok(p.vehiculoOk('AAA111'));assert.ok(p.vehiculoOk('CCC333'));assert.ok(!p.vehiculoOk('BBB222'));assert.ok(!p.vehiculoOk('DDD444'));
+p.guardarPreop('DDD444','APTO');p.guardarPreop('CCC333','NO APTO');assert.ok(p.vehiculoOk('DDD444'));assert.ok(p.vehiculoOk('CCC333'));
+igual(p.preopsDeHoy().map(x=>x.vehiculo+' '+x.resultado),['CCC333 HABILITADO','DDD444 APTO']);
+p.limpiarPreop(flota);igual(Object.keys(guardado.v),['DDD444']);
+
+// Buscador de clientes por nombre o NIT, sin tildes.
+const b=ctx({},'norm','buscarClientes');
+const dir=[['Lubricantes Bogotá SAS','900123','1','Calle 1','Bogotá','300'],['Taller Norte','800999','0','Cra 2','Chía','']];
+assert.equal(b.buscarClientes(dir,'bogota lub').length,1);assert.equal(b.buscarClientes(dir,'800999')[0][0],'Taller Norte');assert.equal(b.buscarClientes(dir,'a').length,0);
+
+// Gastos: foto obligatoria salvo en peajes, nota en «Otro» y sin combustible.
+const g=ctx({},'errorGasto'),base={tipo:'PEAJE',valor:18500,fecha:hoy,nota:'',fotos:0},err=x=>g.errorGasto({...base,...x},hoy);
 assert.equal(err({}),'');assert.match(err({tipo:'ALIMENTACION'}),/foto/);assert.equal(err({tipo:'ALIMENTACION',fotos:1}),'');
-assert.match(err({tipo:'OTRO',fotos:1}),/nota/);assert.match(err({valor:10.5}),/pesos/);assert.match(err({fecha:'2026-12-25'}),/fecha/);
-assert.equal(v.errorGasto({...g,tipo:'HOSPEDAJE'},false,hoy),'');
-assert.equal(v.tiposGasto(false).length,3);assert.equal(v.tiposGasto(true).length,6);
+assert.match(err({tipo:'OTRO',fotos:1}),/nota/);assert.match(err({valor:10.5}),/pesos/);assert.match(err({fecha:'2027-01-06'}),/fecha/);
+assert.doesNotMatch(code.match(/var TIPOS_GASTO=.*/)[0],/COMBUSTIBLE/);
 console.log('Pruebas de despachos OK');
