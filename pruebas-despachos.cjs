@@ -8,7 +8,7 @@ const igual=(a,b)=>assert.equal(JSON.stringify(a),JSON.stringify(b));
 const hoy='2027-01-05';
 const s=(id,estado,extra)=>({id,estado,documento:'F-'+id,vehiculo:'AAA111',rutaId:'R1',fechaProgramada:hoy,...extra});
 
-const c=ctx({},'today','fin','vencido','pendienteReal','etiqueta','conViaje','placaDe','paraSalir','bloqueoEntrega','viajeLocal','viajeDeGasto');
+const c=ctx({},'today','fin','vencido','pendienteReal','etiqueta','conViaje','placaDe','paraSalir','bloqueoEntrega','viajeLocal','viajesVivos','viajeDeGasto');
 assert.equal(c.today(Date.parse('2026-12-19T04:59:59Z')),'2026-12-18');
 // Las rutas ya no vencen; lo programado antes de los viajes conserva la regla vieja.
 assert.equal(c.vencido(s('a','PROGRAMADO',{fechaProgramada:'2027-01-04'}),hoy),false);
@@ -71,3 +71,11 @@ assert.equal(err({}),'');assert.match(err({tipo:'ALIMENTACION'}),/foto/);assert.
 assert.match(err({tipo:'OTRO',fotos:1}),/nota/);assert.match(err({valor:10.5}),/pesos/);assert.match(err({fecha:'2027-01-06'}),/fecha/);
 assert.doesNotMatch(code.match(/var TIPOS_GASTO=.*/)[0],/COMBUSTIBLE/);
 console.log('Pruebas de despachos OK');
+// Una salida rechazada retiene lo que depende de ella; lo demás se sigue enviando.
+const r=ctx({},'porMandar','retener','dependientes');
+const op=(k,fn,extra,a)=>({k,fn,args:[a||{}],...extra});
+const bandeja=[op('p','despPreoperacional'),op('s','despSalida',{servicios:['a','b'],retenido:'ya salió'},{id:'V1',vehiculo:'AAA111'}),op('e','despCambiarEstado',{servicioId:'a'},{viajeId:'V1'}),op('g','despGasto',{},{viajeId:'V1'}),op('m','despEnviarMensaje'),op('l','despLlegada',{},{vehiculo:'AAA111'}),op('g2','despGasto',{},{viajeId:'V1'}),op('o','despCambiarEstado',{servicioId:'z'},{viajeId:'V9'})];
+igual(r.porMandar(bandeja).map(x=>x.k),['p','m','o']);
+igual(r.dependientes(bandeja,bandeja[1]).map(x=>x.k),['e','g','l','g2']);
+const x=op('s','despSalida');assert.ok(r.retener(x,'no'));assert.equal(x.retenido,'no');assert.ok(!r.retener(op('e','despCambiarEstado'),'no'));
+console.log('Pruebas de registros retenidos OK');

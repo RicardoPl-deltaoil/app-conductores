@@ -19,9 +19,9 @@ function uid(p){var r=(window.crypto&&crypto.randomUUID)?crypto.randomUUID().rep
 function $(id){return document.getElementById(id);}
 function each(sel,fn){[].forEach.call(app.querySelectorAll(sel),fn);}
 function today(ms){return new Date((ms==null?Date.now():ms)-5*3600000).toISOString().slice(0,10);}
-function vencido(s,dia){
+function vencido(s,dia,corte){
   var fecha=String(s.fechaProgramada||'').replace(/^'/,'').slice(0,10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(fecha)&&fecha<dia&&fecha<VIAJES_DESDE&&!s.viajeId&&!fin(s);
+  return /^\d{4}-\d{2}-\d{2}$/.test(fecha)&&fecha<dia&&fecha<(corte||VIAJES_DESDE)&&!s.viajeId&&!fin(s);
 }
 function pendienteReal(s,cola){
   return cola.some(function(x){return x.servicioId===s.id||(x.fn==='despRegistrarServicio'&&x.args[0].id===s.id);});
@@ -70,8 +70,27 @@ function handleAuth(e){
 
 // ---------- bandeja de salida ----------
 function outbox(){return get(LS.out,[]);}
-function enqueue(op){var o=outbox();o.push(op);return set(LS.out,o);}
+// Si no cabe, se borra la copia de clientes (se vuelve a bajar) antes de perder un registro.
+function enqueue(op){var o=outbox();o.push(op);try{localStorage.setItem(LS.out,JSON.stringify(o));return true;}catch(e){localStorage.removeItem(LS.dir);return set(LS.out,o);}}
 // Registros y puntos de recorrido que todavía son del usuario de la última sesión (aunque haya vencido).
+// Si el servidor rechaza una salida, queda retenida con lo que depende de ella (entregas, gastos, llegada):
+// nada se borra hasta que el conductor la corrija o la descarte. Lo demás se sigue enviando.
+function porMandar(cola){
+  var malas=[],llego={};
+  return cola.filter(function(op){
+    var a=op.args&&op.args[0]||{};
+    if(op.retenido){if(op.fn==='despSalida')malas.push(op);return false;}
+    return !malas.some(function(m){
+      if(llego[m.k]&&op.fn!=='despGasto')return false;
+      if(op.fn==='despLlegada'&&a.vehiculo===m.args[0].vehiculo){llego[m.k]=1;return true;}
+      if(op.fn==='despCambiarEstado')return (m.servicios||[]).indexOf(op.servicioId)>=0||a.viajeId===m.args[0].id;
+      return op.fn==='despGasto'&&a.viajeId===m.args[0].id;
+    });
+  });
+}
+// Lo que se hace con un registro rechazado. Devuelve true si hay que conservarlo.
+function retener(op,error){if(op.fn!=='despSalida')return false;op.retenido=error;return true;}
+function dependientes(cola,salida){var libres=porMandar(cola.map(function(o){return o===salida?o:Object.assign({},o,{retenido:''});}));return cola.filter(function(o){return o!==salida&&!libres.some(function(x){return x.k===o.k;});});}
 function porEnviar(){return outbox().length+get('dp_gps_cola',[]).length;}
 // Lo que dejó la salida o la llegada que aún está por enviar.
 function conViaje(lista,cola){
@@ -85,8 +104,8 @@ function conViaje(lista,cola){
   return lista;
 }
 function services(){
-  var dia=today(),cola=outbox();
-  return conViaje(get(LS.svc,[]),cola).filter(function(s){return !vencido(s,dia)&&s.estado!=='NO ENTREGADO';}).map(function(s){s.pendiente=pendienteReal(s,cola);return s;});
+  var dia=today(),cola=outbox(),corte=get(LS.cfg,{}).viajesDesde;
+  return conViaje(get(LS.svc,[]),cola).filter(function(s){return !vencido(s,dia,corte)&&s.estado!=='NO ENTREGADO';}).map(function(s){s.pendiente=pendienteReal(s,cola);return s;});
 }
 function saveServices(l){set(LS.svc,l);}
 function patchLocal(id,ch){var l=get(LS.svc,[]);l.forEach(function(s){if(s.id===id)Object.keys(ch).forEach(function(k){s[k]=ch[k];});});saveServices(l);}
@@ -110,15 +129,16 @@ function sync(){
   if(!navigator.onLine){showNet();return Promise.resolve();}
   state.syncing=true;showNet();
   function next(){
-    var o=outbox();if(!o.length)return Promise.resolve();
+    var o=porMandar(outbox());if(!o.length)return Promise.resolve();
     var op=o[0];if(op.k===state.espera)return Promise.resolve();
-    if(op.foto&&!op.fotoId){return rpc('despSubirFoto',[op.servicioId,op.foto]).then(function(r){var q=outbox();if(q[0]&&q[0].k===op.k){q[0].fotoId=r.fotoId;delete q[0].foto;set(LS.out,q);}return next();});}
-    if(op.fotos&&op.fotos.length){return rpc('despSubirFoto',[op.servicioId,op.fotos[0]]).then(function(r){var q=outbox();if(q[0]&&q[0].k===op.k){q[0].fotoId=[q[0].fotoId,r.fotoId].filter(Boolean).join(',');q[0].fotos.shift();set(LS.out,q);}return next();});}
+    function cambiarOp(fn){var q=outbox(),i=q.map(function(x){return x.k;}).indexOf(op.k);if(i>=0){fn(q,i);set(LS.out,q);}}
+    if(op.foto&&!op.fotoId){return rpc('despSubirFoto',[op.servicioId,op.foto]).then(function(r){cambiarOp(function(q,i){q[i].fotoId=r.fotoId;delete q[i].foto;});return next();});}
+    if(op.fotos&&op.fotos.length){return rpc('despSubirFoto',[op.servicioId,op.fotos[0]]).then(function(r){cambiarOp(function(q,i){q[i].fotoId=[q[i].fotoId,r.fotoId].filter(Boolean).join(',');q[i].fotos.shift();});return next();});}
     var args=JSON.parse(JSON.stringify(op.args));if(op.fotoId&&args[0])args[0].fotoId=op.fotoId;
-    return rpc(op.fn,args).then(function(){var q=outbox();if(q[0]&&q[0].k===op.k){q.shift();set(LS.out,q);}return next();},function(e){
+    return rpc(op.fn,args).then(function(){cambiarOp(function(q,i){q.splice(i,1);});confirmados([op]);return next();},function(e){
       if(e.net||/SESION_EXPIRADA|CAMBIO_CONTRASENA/.test(e.message))throw e;
       // El servidor rechazó el registro: se saca de la bandeja para no bloquear lo demás.
-      var q=outbox();if(q[0]&&q[0].k===op.k){q.shift();set(LS.out,q);}
+      cambiarOp(function(q,i){if(!retener(q[i],e.message))q.splice(i,1);});
       var errs=get(LS.err,[]);errs.push('No se pudo enviar ('+(op.doc||'')+'): '+e.message);set(LS.err,errs.slice(-5));toast('No se pudo enviar: '+e.message);return next();});
   }
   var p=state.sinLote?next().then(refresh):lote().catch(function(e){if(/Acci[oó]n no v[aá]lida/.test(e&&e.message||'')){state.sinLote=true;return next().then(refresh);}throw e;});
@@ -127,28 +147,35 @@ function sync(){
 function escribiendo(){var a=document.activeElement;return !!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName));}
 // Envía la bandeja en lotes (máx. 15 registros y 3 fotos por viaje); el servidor responde con la lista ya actualizada y los mensajes nuevos.
 function lote(){
-  var o=outbox(),sel=[],fotos=0;
+  var o=porMandar(outbox()),sel=[],fotos=0;
   for(var i=0;i<o.length&&sel.length<15&&o[i].k!==state.espera;i++){var nf=nFotos(o[i]);if(nf&&sel.length&&fotos+nf>3)break;fotos+=nf;sel.push(o[i]);}
   var mas=sel.length<o.length,s=ses();
   var ops=sel.map(function(op){var a=JSON.parse(JSON.stringify(op.args));if(op.fotoId&&a[0])a[0].fotoId=op.fotoId;var x={k:op.k,fn:op.fn,args:a};if(op.foto&&!op.fotoId)x.foto=op.foto;if(op.fotos&&op.fotos.length)x.fotos=op.fotos;return x;});
   var pideCfg=Date.now()-(get('dp_cfg_t',0)||0)>600000||sel.some(function(op){return op.fn==='despPreoperacional'||op.fn==='despSalida'||op.fn==='despLlegada'||op.fn==='despGasto';});
   return call({a:'lote',token:s&&s.token,ops:ops,refrescar:!mas,config:pideCfg,msg:get(LS.msgU,'')}).catch(handleAuth).then(function(r){
     var res={};(r&&r.resultados||[]).forEach(function(x){res[x.k]=x;});
-    var q=outbox(),errs=get(LS.err,[]),quedan=[];
-    q.forEach(function(op){var x=res[op.k];if(!x){quedan.push(op);return;}if(x.ok){if(op.fn==='despEnviarMensaje')msgEnviado(op.args[0].id);return;}
+    var q=outbox(),errs=get(LS.err,[]),quedan=[],hechos=[],n=0;
+    q.forEach(function(op){var x=res[op.k];if(!x){quedan.push(op);return;}if(x.ok){n++;hechos.push(op);if(op.fn==='despEnviarMensaje')msgEnviado(op.args[0].id);return;}
       if(x.fotoId){op.fotoId=x.fotoId;delete op.foto;if(op.fotos&&x.fotosN)op.fotos=op.fotos.slice(x.fotosN);}
       if(x.reintentar||/SESION_EXPIRADA|CAMBIO_CONTRASENA/.test(x.error)){quedan.push(op);return;}
-      // El servidor rechazó el registro: se saca de la bandeja para no bloquear lo demás.
+      n++;if(retener(op,x.error))quedan.push(op);
+      // El servidor rechazó el registro: si no es una salida, se saca de la bandeja para no bloquear lo demás.
       errs.push('No se pudo enviar ('+(op.doc||'mensaje')+'): '+x.error);toast('No se pudo enviar: '+x.error);});
-    var avanzo=quedan.length<q.length;set(LS.out,quedan);set(LS.err,errs.slice(-5));
+    var avanzo=n>0;set(LS.out,quedan);set(LS.err,errs.slice(-5));
     if(r&&r.corte)handleAuth(new Error(r.corte));
     if(r&&r.config){limpiarPreop(r.config);set(LS.cfg,r.config);set('dp_cfg_t',Date.now());if(window.GPS&&r.config.gps)GPS.politica(r.config.gps);revisarRutas(r.config.rutas||[]);pushInit();}
     if(r&&r.servicios)aplicar(r.servicios);
+    if(!(r&&r.config))confirmados(hechos);
     if(r&&r.solicitudGPS&&window.GPS&&GPS.solicitar)GPS.solicitar(r.solicitudGPS);
     if(r&&r.mensajes)mezclarMsgs(r.mensajes);
     if(mas&&avanzo)return lote();
     if(!(r&&r.servicios))return refresh();
   });
+}
+function confirmados(ops){
+  var t=ops.filter(function(o){return o.fn==='despSalida'||o.fn==='despLlegada';});
+  if(t.length){var c=get(LS.cfg,{}),v=viajeLocal(c.viaje,t,Date.now());c.viaje={abierto:v.abierto,reciente:v.reciente,cerrados:v.cerrados};set(LS.cfg,c);set(LS.svc,conViaje(get(LS.svc,[]),t));}
+  if(t.length||ops.some(function(o){return o.fn==='despGasto';}))set('dp_cfg_t',0);
 }
 // Lo que sigue en la bandeja de salida manda sobre lo que dice el servidor.
 function aplicar(list){
@@ -327,13 +354,14 @@ function bindCards(desde){each('.svc',function(b){b.addEventListener('click',fun
 // Rutas del conductor: las que tienen algo por atender, las del viaje actual (o de las últimas 24 h) y las que manda la oficina.
 function rutasActivas(){
   var m={},orden=[],cfg=get(LS.cfg,{}),vj=viajeApp(),mios={};
-  [vj.abierto,vj.reciente].forEach(function(v){if(v)mios[v.id]=1;});
+  viajesVivos(vj).forEach(function(v){mios[v.id]=1;});
   function add(id,nombre,fecha){var k=id||'';if(!m[k]){m[k]={id:k,nombre:nombre||'Sin ruta',fecha:fecha||'',vehiculo:'',total:0,abiertos:0,hechos:0,nov:0,enViaje:false};orden.push(k);}return m[k];}
   (cfg.rutas||[]).forEach(function(r){if(!r.fecha||r.fecha>=today())add(r.id,r.nombre,r.fecha);});
+  viajesVivos(vj).forEach(function(v){Object.keys(v.nombres||{}).forEach(function(k){add(k,v.nombres[k],String(v.salidaEn||'').slice(0,10)).deViaje=true;});});
   var l=services().filter(function(s){return s.estado!=='CANCELADO';});
   l.forEach(function(s){if(!fin(s)||mios[s.viajeId])add(s.rutaId,s.ruta,String(s.fechaProgramada||'').slice(0,10));});
   l.forEach(function(s){var r=m[s.rutaId||''];if(!r)return;r.total++;if(fin(s))r.hechos++;else r.abiertos++;if(s.estado==='NOVEDAD')r.nov++;r.vehiculo=r.vehiculo||placaDe(s);if(vj.abierto&&s.viajeId===vj.abierto.id)r.enViaje=true;});
-  return orden.map(function(k){return m[k];}).filter(function(r){return r.id||r.total;}).sort(function(a,b){if(a.enViaje!==b.enViaje)return a.enViaje?-1:1;return (a.fecha||'').localeCompare(b.fecha||'')||a.nombre.localeCompare(b.nombre);});
+  return orden.map(function(k){return m[k];}).filter(function(r){return r.id&&(r.total||r.deViaje||!r.fecha||r.fecha>=today())||r.total;}).sort(function(a,b){if(a.enViaje!==b.enViaje)return a.enViaje?-1:1;return (a.fecha||'').localeCompare(b.fecha||'')||a.nombre.localeCompare(b.nombre);});
 }
 function ordenar(l){return l.slice().sort(function(a,b){return (+a.orden||1e9)-(+b.orden||1e9)||String(a.creadoEn).localeCompare(String(b.creadoEn));});}
 // ---------- buscador de clientes ----------
@@ -366,6 +394,8 @@ function vInicio(){
   state.ruta=null;
   var l=services(),vj=viajeApp(),a=vj.abierto,salir=paraSalir(l,today()),pre=preopsDeHoy();
   var h='<div class="search"><input id="q" type="search" placeholder="Buscar cliente por nombre o NIT" value="'+esc(state.q)+'" autocomplete="off"></div><div id="res"></div><div id="inicio">';
+  var mala=outbox().filter(function(o){return o.fn==='despSalida'&&o.retenido;})[0];
+  if(mala)h+='<div class="card" style="border:2px solid var(--warn)"><h3 style="margin-top:0">La salida no se pudo enviar</h3><p>'+esc(mala.retenido)+'</p><p class="hint">Tus entregas y gastos de ese viaje están guardados y se envían cuando la salida pase.</p><label for="rk">Kilometraje de salida</label><input id="rk" inputmode="numeric" value="'+esc(mala.args[0].km)+'"><button class="btn pri" id="rOk">Reintentar</button><button class="btn warn" id="rNo">Descartar este viaje</button></div>';
   if(a){
     var del=l.filter(function(s){return s.viajeId===a.id&&s.estado!=='CANCELADO';}),hechas=del.filter(function(s){return fin(s)||s.estado==='NOVEDAD';}).length;
     h+=paso('tLle','🏁','Llegada a la empresa',esc(a.vehiculo)+' · saliste '+esc(when(a.salidaEn))+' con '+esc(a.kmSalida)+' km',true,'')+paso('tVer','📋','Mi viaje',hechas+' de '+del.length+' atendidas',true,'');
@@ -378,6 +408,10 @@ function vInicio(){
     var d=get(LS.dir,null);if(!d){$('res').innerHTML='<div class="empty">'+(navigator.onLine?'Descargando los clientes…':'Sin señal y aún no se han descargado los clientes.')+'</div>';directorio();return;}
     var r=buscarClientes(d.l,q);$('res').innerHTML=r.length?r.map(fichaCliente).join(''):'<div class="empty">'+(q.length<2?'Escribe al menos dos letras.':'Ningún cliente coincide.')+'</div>';}
   bindBusca(pintar);pintar();directorio();
+  if($('rOk'))$('rOk').addEventListener('click',function(){var k=Number($('rk').value.replace(/[.\s]/g,''));if(!(k>0)){toast('Escribe el kilometraje en números enteros.');return;}var q=outbox();q.forEach(function(o){if(o.k===mala.k){o.args[0].km=k;delete o.retenido;}});set(LS.out,q);set(LS.err,[]);render();sync();});
+  if($('rNo'))$('rNo').addEventListener('click',function(){var q=outbox(),m=q.filter(function(o){return o.k===mala.k;})[0],fuera=dependientes(q,m).concat([m]);
+    modal('<h3>Descartar este viaje</h3><p class="hint">Se borran del celular la salida y '+(fuera.length-1)+' registro(s) que dependen de ella. No se pueden recuperar.</p><div class="row"><button class="btn sec" id="mno">Cancelar</button><button class="btn warn" id="msi">Borrar</button></div>');
+    $('mno').addEventListener('click',cerrarModal);$('msi').addEventListener('click',function(){set(LS.out,outbox().filter(function(o){return !fuera.some(function(x){return x.k===o.k;});}));set(LS.err,[]);set('dp_cfg_t',0);cerrarModal();render();sync();});});
   if($('tSal'))$('tSal').addEventListener('click',registrarSalida);
   if($('tLle'))$('tLle').addEventListener('click',registrarLlegada);
   if($('tVer'))$('tVer').addEventListener('click',function(){ir('rutas');});
@@ -465,7 +499,7 @@ function vDetalle(){
     '<span>Registrado</span><div>'+esc(when(s.creadoEn))+'</div></div>'+((s.direccion||geo(s))&&!f?'<a class="btn map" target="_blank" rel="noopener" href="'+esc(mapa(s))+'">📍 Cómo llegar</a>':'')+(s.pendiente?'<p class="pend">Hay cambios pendientes de enviar.</p>':'')+(s.estado==='CANCELADO'?'<p class="hint">La oficina canceló este servicio.</p>':'')+'</div>';
   if(!f){
     // Primero se inicia la entrega; después se puede entregar, pausar o reportar novedad.
-    if(s.estado==='PROGRAMADO')h+='<button class="btn pri" data-go="EN RUTA">'+(s.pausada==='SI'?'Reanudar':'Iniciar')+' entrega</button><button class="btn warn" data-go="NOVEDAD">Reportar novedad</button>';
+    if(s.estado==='PROGRAMADO')h+='<button class="btn pri" data-go="EN RUTA">'+(s.pausada==='SI'?'Reanudar':'Iniciar')+' entrega</button>'+(s.viajeId&&s.viajeId===(viajeApp().abierto||{}).id?'<button class="btn warn" data-go="NOVEDAD">Reportar novedad</button>':'');
     else h+='<button class="btn ok" data-go="'+cierre+'">'+(cierre==='ENTREGADO'?'Marcar entregado':'Marcar recogido')+'</button><button class="btn warn" data-go="NOVEDAD">Reportar novedad</button>'+(s.estado==='EN RUTA'?'<button class="btn sec" data-go="PAUSADO">⏸ Pausar entrega</button>':'');
   }
   app.innerHTML=h;
@@ -513,8 +547,8 @@ function leerProds(l){if(!l||!l.length||!$('prods'))return [];var out=[],mal=fal
   [].forEach.call($('prods').querySelectorAll('.prod'),function(d){var p=l[+d.getAttribute('data-i')],v=Number(String(d.querySelector('input').value).replace(',','.'));if(!(v>0))return;if(p.cantidad>0&&v>p.cantidad)mal=true;out.push({producto:p.producto,descripcion:p.descripcion,cantidad:p.cantidad,noRecibido:v});});
   return mal?null:out;}
 function cambiar(s,estado,o){
-  if(vencido(s,today())){toast('Este servicio ya venció. Despachos debe programarlo de nuevo.');return;}
-  var ev={id:uid('E'),servicioId:s.id,estado:estado,motivo:o.motivo||'',detalle:o.detalle||'',fechaHora:new Date().toISOString(),sinSenal:!navigator.onLine};
+  if(vencido(s,today(),get(LS.cfg,{}).viajesDesde)){toast('Este servicio ya venció. Despachos debe programarlo de nuevo.');return;}
+  var ev={id:uid('E'),servicioId:s.id,viajeId:(viajeApp().abierto||{}).id||s.viajeId||'',estado:estado,motivo:o.motivo||'',detalle:o.detalle||'',fechaHora:new Date().toISOString(),sinSenal:!navigator.onLine};
   if(o.parcial){ev.parcial=true;ev.devuelto=o.devuelto;if(o.items&&o.items.length)ev.items=o.items;}
   var u=window.GPS&&GPS.ultimo&&GPS.ultimo();if(u){ev.lat=u.lat;ev.lng=u.lng;}
   var op={k:uid('K'),fn:'despCambiarEstado',args:[ev],servicioId:s.id,doc:s.documento};if(o.fotos&&o.fotos.length)op.fotos=o.fotos.slice();
@@ -546,12 +580,12 @@ function placaDe(s){return String(s&&s.vehiculo||'').trim().toUpperCase();}
 // ---------- viaje: de la salida a la llegada ----------
 // El viaje que dice el servidor más la salida o llegada que aún está por enviar.
 function viajeLocal(base,cola,ahora){
-  var a=base&&base.abierto||null,r=base&&base.reciente||null;
+  var a=base&&base.abierto||null,l=(base&&(base.cerrados||(base.reciente?[base.reciente]:[]))||[]).slice();
   cola.forEach(function(op){var x=op.args&&op.args[0];
     if(op.fn==='despSalida')a={id:x.id,vehiculo:x.vehiculo,kmSalida:Number(x.km),salidaEn:x.fechaHora,rutas:op.rutas||[]};
-    else if(op.fn==='despLlegada'&&a){r={id:a.id,vehiculo:a.vehiculo,kmSalida:a.kmSalida,salidaEn:a.salidaEn,rutas:a.rutas,llegadaEn:x.fechaHora,kmLlegada:Number(x.km)};a=null;}});
-  if(r&&ahora-Date.parse(r.llegadaEn)>86400000)r=null;
-  return {abierto:a,reciente:r};
+    else if(op.fn==='despLlegada'&&a){l.unshift({id:a.id,vehiculo:a.vehiculo,kmSalida:a.kmSalida,salidaEn:a.salidaEn,rutas:a.rutas,nombres:a.nombres,llegadaEn:x.fechaHora,kmLlegada:Number(x.km)});a=null;}});
+  var vistos={};l=l.filter(function(v){if(vistos[v.id]||(a&&a.id===v.id)||ahora-Date.parse(v.llegadaEn)>86400000)return false;vistos[v.id]=1;return true;});
+  return {abierto:a,reciente:l[0]||null,cerrados:l};
 }
 function viajeApp(){return viajeLocal(get(LS.cfg,{}).viaje,outbox(),Date.now());}
 // Lo que se puede llevar ahora, por vehículo: lo de hoy y lo atrasado que aún no ha salido.
@@ -639,8 +673,9 @@ function registrarLlegada(){
 // La gasolina no se informa aquí: sale de los tickets que se digitan en la plataforma.
 var TIPOS_GASTO=[['PEAJE','Peaje'],['PARQUEADERO','Parqueadero'],['ALIMENTACION','Alimentación'],['HOSPEDAJE','Hospedaje'],['OTRO','Otro']];
 // El viaje al que se le puede cargar un gasto de esta ruta: el abierto o el que llegó hace menos de 24 horas.
+function viajesVivos(vj){return [vj.abierto].concat(vj.cerrados||[vj.reciente]).filter(Boolean);}
 function viajeDeGasto(vj,rutaId){
-  return [vj.abierto,vj.reciente].filter(function(v){return v&&(v.rutas&&v.rutas.length?v.rutas.indexOf(rutaId)>=0:!rutaId);})[0]||null;
+  return viajesVivos(vj).filter(function(v){return (v.rutas&&v.rutas.length?v.rutas.indexOf(rutaId)>=0:!rutaId);})[0]||null;
 }
 function errorGasto(g,hoy){
   if(!g.tipo)return 'Elige el tipo de gasto.';
@@ -653,7 +688,7 @@ function errorGasto(g,hoy){
 function misGastos(rutaId,vj){
   var km=get(LS.cfg,{}).km||{},nom={COMBUSTIBLE:'Combustible'};TIPOS_GASTO.forEach(function(t){nom[t[0]]=t[1];});
   var cola=outbox().filter(function(o){return o.fn==='despGasto';}).map(function(o){var a=o.args[0];return {id:a.id,viajeId:a.viajeId,rutaId:a.rutaId,fecha:a.fecha,tipo:a.tipo,valor:a.valor,estado:'POR ENVIAR'};}),ya={};cola.forEach(function(g){ya[g.id]=1;});
-  var ids={};[vj.abierto,vj.reciente].forEach(function(v){if(v)ids[v.id]=1;});
+  var ids={};viajesVivos(vj).forEach(function(v){ids[v.id]=1;});
   var l=cola.concat((km.mios||[]).filter(function(g){return !ya[g.id];})).filter(function(g){return ids[g.viajeId]&&(g.rutaId||'')===rutaId;});if(!l.length)return '';
   return '<div class="card"><h3 style="margin-top:0">Gastos de esta ruta</h3>'+l.map(function(g){var e=g.estado||'';return '<div class="gasto"><span>'+esc(nom[g.tipo]||g.tipo)+' · $'+esc(Number(g.valor).toLocaleString('es-CO'))+'<small>'+esc(g.fecha)+(g.valorInformado&&g.valorInformado!==g.valor?' · informaste $'+esc(Number(g.valorInformado).toLocaleString('es-CO')):'')+(g.motivo?' · '+esc(g.motivo):'')+'</small></span>'+(e?'<span class="tag g-'+cls(e)+'">'+esc(e==='ENVIADO'?'Enviado':e==='APROBADO'?'Aprobado':e==='RECHAZADO'?'Rechazado':'Por enviar')+'</span>':'')+'</div>';}).join('')+'</div>';
 }
@@ -704,7 +739,7 @@ function vPreop(){
     foto1(m.querySelector('input'),m.querySelector('.addfoto'),m.querySelector('.photos'),function(x){if(x)hold.fotos[it]=x;else delete hold.fotos[it];});});
   $('f').addEventListener('submit',function(ev){ev.preventDefault();var e=$('e');e.textContent='';
     var placa=$('pv').value,km=$('km').value.replace(/[^\d]/g,''),pobs=$('pobs').value.trim();
-    if(!placa){e.textContent='Elige el vehículo.';return;}if(!km){e.textContent='Escribe el kilometraje.';return;}if(!hold.tablero){e.textContent='Toma la foto del tablero.';return;}
+    if(!placa){e.textContent='Elige el vehículo.';return;}if(!km){e.textContent='Escribe el kilometraje.';return;}var ek=errorKm(km,ultimoKm(placa));if(ek&&km!==state.kmConfirmado){state.kmConfirmado=km;e.textContent=ek+' Si el número está bien, toca Enviar otra vez.';return;}if(!hold.tablero){e.textContent='Toma la foto del tablero.';return;}
     var falta=qs.filter(function(q){return !q.opc&&!hold.items[q.p];});if(falta.length){each('.pit',function(d){var q=qs[+d.getAttribute('data-i')];if(!q.opc&&!hold.items[q.p])d.classList.add('falta');});var d0=document.querySelector('.pit.falta');if(d0&&d0.scrollIntoView)d0.scrollIntoView({block:'center',behavior:'smooth'});e.textContent='Falta revisar: '+falta.slice(0,3).map(function(q){return q.p;}).join(', ')+(falta.length>3?' y '+(falta.length-3)+' más':'')+'.';return;}
     var malos=qs.filter(function(q){return preopMalo(q,hold.items[q.p]);});
     for(var i=0;i<malos.length;i++){var it=malos[i].p;if(!String(hold.obs[it]||'').trim()){e.textContent='Escribe qué pasa con: '+it+'.';return;}if(malos[i].t!=='SN'&&!hold.fotos[it]){e.textContent='Toma la foto de la falla: '+it+'.';return;}}
