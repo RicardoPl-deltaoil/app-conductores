@@ -50,6 +50,8 @@ const cola=[],k=ctx({LS:{cfg:'c'},get:()=>({km:{ultimos:{AAA111:1000}}}),outbox:
 assert.equal(k.ultimoKm('aaa111'),1000);
 cola.push({fn:'despSalida',args:[{vehiculo:'AAA111',km:1010}]});assert.equal(k.ultimoKm('AAA111'),1010);
 assert.match(k.errorKm('1009',1010),/menor/);assert.equal(k.errorKm('4000',1010),'');assert.match(k.errorKm('10800',1010),/6000/);assert.match(k.errorKm('10,5',1010),/enteros/);assert.equal(k.errorKm('1.080',1010),'');
+// La llegada debe ser mayor que la salida, no igual.
+assert.match(k.errorKm('1010',1010,1010),/mayor que el de salida \(1010\)/);assert.match(k.errorKm('1009',1010,1010),/mayor que el de salida/);assert.equal(k.errorKm('1011',1010,1010),'');
 
 // Preoperacional de cualquier vehículo: varias al día; la habilitación del jefe manda sobre un NO APTO.
 const flota={preop:{obligatoria:true,items:['x'],fecha:hoy,estado:{AAA111:'APTO',CCC333:'HABILITADO',BBB222:'NO APTO'},mias:[{vehiculo:'CCC333',resultado:'NO APTO'}]}};

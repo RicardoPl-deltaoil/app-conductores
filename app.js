@@ -625,9 +625,10 @@ function ultimoKm(placa){
   return q.length?Number(q[q.length-1].args[0].km):Number((((get(LS.cfg,{}).km)||{}).ultimos||{})[p])||0;
 }
 // Devuelve el problema con la lectura escrita, o '' si sirve. El servidor vuelve a revisar lo mismo.
-function errorKm(texto,ultimo){
+function errorKm(texto,ultimo,salida){
   var t=String(texto||'').trim().replace(/[.\s]/g,'');
   if(!/^\d{1,7}$/.test(t)||!Number(t))return 'Escribe el kilometraje en números enteros.';
+  if(salida&&Number(t)<=salida)return 'El kilometraje de llegada debe ser mayor que el de salida ('+salida+'). Revisa el tablero.';
   if(ultimo&&Number(t)<ultimo)return 'No puede ser menor que el último registrado ('+ultimo+'). Revisa el tablero.';
   if(ultimo&&Number(t)-ultimo>KM_MAX_VIAJE)return 'Son más de '+KM_MAX_VIAJE+' km desde el último registrado ('+ultimo+'). Revisa el número.';
   return '';
@@ -661,7 +662,7 @@ function registrarLlegada(){
   bindPhoto(hold);
   $('mno').addEventListener('click',cerrarModal);
   $('msi').addEventListener('click',function(){
-    var e=errorKm($('lk').value,u);if(e){$('le').textContent=e;return;}
+    var e=errorKm($('lk').value,u,Number(v.kmSalida));if(e){$('le').textContent=e;return;}
     var km=leerKm();
     var op={k:uid('K'),fn:'despLlegada',args:[{id:uid('L'),vehiculo:v.vehiculo,km:km,fechaHora:new Date().toISOString(),sinSenal:!navigator.onLine}],servicios:mios.map(function(s){return s.id;}),doc:'llegada '+v.vehiculo};
     if(hold.fotos.length)op.fotos=hold.fotos.slice(0,1);
