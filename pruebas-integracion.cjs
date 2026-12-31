@@ -42,6 +42,16 @@ t('consultas cada 8 segundos; con fallos nunca antes',()=>{
   assert.equal(P.intervalo(0,1,false),8000);assert.equal(P.intervalo(0,9,false),30000);assert.equal(P.intervalo(0,0,true),12000);
 });
 
+t('Bodega 21 incluye en cero los productos del catálogo que SIIGO no trae',()=>{
+  const module={exports:{}};vm.runInNewContext(leer('produccion/logica.js'),{module});const P=module.exports;
+  const filas=[['0030007000735','PRES 5/1','38.00','UN'],['0020001000021','PP','3.09','GL']];
+  const todas=P.conCatalogo(filas,[['0030007000735','PRES 5/1','38.00'],['0030007000734','PRES 4/1','']]);
+  assert.equal(JSON.stringify(todas.map(r=>r[0])),'["0020001000021","0030007000734","0030007000735"]');
+  assert.equal(JSON.stringify(todas[1]),'["0030007000734","PRES 4/1",0,"UN"]');
+  assert.equal(P.saldo(todas[2][2]),38);
+  assert.equal(P.conCatalogo(filas,undefined).length,2);
+});
+
 // ---------- empaquetado y caché ----------
 const lista=(texto,re)=>texto.match(re)[1].split(',').map(x=>x.trim().slice(1,-1));
 const www=lista(leer('scripts/www.js'),/\[('index\.html'[^\]]*)\]/),sw=lista(leer('sw.js'),/var FILES=\[([^\]]*)\]/);
