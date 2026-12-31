@@ -55,6 +55,12 @@ function indice(filas,clave){
     return out;
   };
 }
+// SIIGO solo exporta referencias con saldo: las demás del catálogo (PT, en unidades) van en cero.
+function conCatalogo(filas,productos){
+  const hay=new Set(filas.map(r=>r[0]));
+  return filas.concat((productos||[]).filter(p=>!hay.has(p[0])).map(p=>[p[0],p[1],0,'UN']))
+    .sort(function(a,b){return String(a[0]).localeCompare(String(b[0]));});
+}
 function buscar(filas,q,max){return indice(filas)(q,max||60);}
 function transcurrido(o,ahora){
   const pausa=o.estado==='Pausada';
@@ -90,6 +96,6 @@ function saldo(v){
   return Number.isFinite(n)?n:null;
 }
 function vnum(v){return String(v||'0').split('.').map(Number).reduce(function(a,n){return a*1000+(n||0);},0);}
-var L={reintentar,indice,normalizar,transcurrido,intervalo,claveBandeja,saldo,ROLES:ROLES,MOTIVOS_PAUSA:MOTIVOS_PAUSA,NOMBRE_ACCION:NOMBRE_ACCION,esJefe:esJefe,acciones:acciones,pestanas:pestanas,filtrar:filtrar,buscar:buscar,vnum:vnum};
+var L={conCatalogo,reintentar,indice,normalizar,transcurrido,intervalo,claveBandeja,saldo,ROLES:ROLES,MOTIVOS_PAUSA:MOTIVOS_PAUSA,NOMBRE_ACCION:NOMBRE_ACCION,esJefe:esJefe,acciones:acciones,pestanas:pestanas,filtrar:filtrar,buscar:buscar,vnum:vnum};
 if(typeof module!=='undefined'&&module.exports)module.exports=L;else root.L=L;
 })(this);

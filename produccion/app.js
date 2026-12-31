@@ -384,12 +384,12 @@ function vBodega(){
     '<div class="row"><label class="filter"><input id="positivo" type="checkbox"> Con existencias</label><small id="coincidencias"></small></div>'+
     '<div id="res"></div><button class="text full" hidden id="mas">Ver más productos</button>';
   const raiz=$('res'),buscar=$('q'),mas=$('mas');
-  let limite=25,indice;
+  let limite=25,indice,todas;
   function pintar(){
     if(!raiz.isConnected||!st.inv)return;
-    if(!indice)indice=L.indice(st.inv.filas);
+    if(!indice){todas=L.conCatalogo(st.inv.filas,st.cat&&st.cat.productos);indice=L.indice(todas);}
     const filas=indice(st.q).filter(r=>!$('positivo').checked||L.saldo(r[2])>0);
-    $('cantidad').textContent=st.inv.filas.length+(st.inv.filas.length===1?' referencia':' referencias');
+    $('cantidad').textContent=todas.length+(todas.length===1?' referencia':' referencias');
     $('coincidencias').textContent=filas.length+(filas.length===1?' resultado':' resultados');
     raiz.className=filas.length?'list':'';
     raiz.innerHTML=filas.length?filas.slice(0,limite).map(r=>{
@@ -408,6 +408,10 @@ function vBodega(){
     recurso('inv','plantaInventario',60000,forzar).then(()=>{
       if(!raiz.isConnected)return;
       indice=null;$('corte').textContent=fecha();pintar();
+      // Con el catálogo aparecen también las referencias sin existencias.
+      return catalogo().then(()=>{if(raiz.isConnected){indice=null;pintar();}},()=>{
+        if(raiz.isConnected)$('corte').textContent=fecha()+' · Solo se muestran referencias con existencias.';
+      });
     }).catch(e=>{
       if(!raiz.isConnected)return;
       $('corte').textContent=st.inv?fecha()+' · No se pudo actualizar.':e.net?'Sin conexión. Pulsa actualizar para reintentar.':e.message;
